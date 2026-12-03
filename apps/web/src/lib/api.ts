@@ -5,6 +5,7 @@
 
 import { recordApiCall } from './server-timing';
 import type { PaperVersions } from './versions';
+import type { SavedViewList } from './views';
 
 export interface Author {
   name: string;
@@ -738,6 +739,17 @@ export async function fetchHeadlineBenchmarks(): Promise<CatalogResult<HeadlineB
 export async function fetchSavedFilters(token?: string | null): Promise<string | null> {
   const answer = await apiGet('/v1/me/filters', token);
   return answer.ok ? (answer.body as { query_string: string | null }).query_string || null : null;
+}
+
+/**
+ * The account's saved views, in the order it keeps them.
+ *
+ * A result rather than a list-or-null: the feed leaves the menu out when this read fails,
+ * which is also what happens in the minutes a new web build runs against an API that does
+ * not have the route yet.
+ */
+export async function fetchViews(token?: string | null): Promise<CatalogResult<SavedViewList>> {
+  return readCatalog<SavedViewList>('/v1/me/views', token);
 }
 
 export interface DigestSummary {
