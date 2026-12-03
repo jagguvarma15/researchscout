@@ -46,6 +46,10 @@ class PaperFacets:
     #: Matching is exact against the stored phrase - the chips that link here carry stored
     #: values, so nothing needs normalizing on the way in.
     keywords: list[str] | None = None
+    #: Only papers revised after they were first submitted. Read from the dates, which every
+    #: stored row has, rather than from the version number, which older rows lack: the source
+    #: reports a first version with ``updated`` equal to ``published``.
+    revised: bool | None = None
     #: Paper ids to leave out entirely. This is what dismissing a paper does, and it is applied
     #: here rather than by dropping rows after the query so that ``total`` and the pager agree
     #: with what is actually on the page. Deliberately not applied under ``q``: a paper you
@@ -150,6 +154,9 @@ def facets_where(facets: PaperFacets) -> ColumnElement[bool] | None:
         # The JSONB any-element operator, same shape as the categories overlap; migration
         # 0029's default-opclass GIN serves it.
         clauses.append(PaperRow.keywords.op("?|")(cast(sorted(facets.keywords), ARRAY(TEXT))))
+    if facets.revised:
+        # Migration 0038's partial index is written with this exact predicate.
+        clauses.append(PaperRow.updated_at > PaperRow.published_at)
     if facets.exclude:
         clauses.append(PaperRow.id.not_in(facets.exclude))
     if facets.only:
