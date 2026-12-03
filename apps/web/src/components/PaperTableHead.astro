@@ -25,9 +25,11 @@
     :global(html[data-view='table']) .table-head {
       display: grid;
       /* The same template as a row, read from the same two properties on <main>, plus the
-         row's own padding and the list's 1px border so the labels sit over their cells. */
+         row's own padding and the list's 1px border so the labels sit over their cells.
+         The version track has no label and is empty here; it is in the template so the
+         gaps count the same as a row's. */
       grid-template-columns:
-        [title] minmax(0, 1fr) [authors] 12rem [field] 4.75rem [cites] 3.25rem
+        [title] minmax(0, 1fr) [rev] auto [authors] 12rem [field] 4.75rem [cites] 3.25rem
         var(--table-sig-col,) [save] 2rem var(--table-dismiss-col,);
       column-gap: 0.75rem;
       padding: 0 calc(0.9rem + 1px) 0.4rem;
@@ -64,7 +66,9 @@
      legend drops with them. */
   @media (min-width: 80rem) {
     :global(html[data-split='on'][data-view='table'] .split) .table-head {
-      grid-template-columns: [title] minmax(0, 1fr) [field] 4.75rem [cites] 3.25rem [save] 2rem;
+      grid-template-columns:
+        [title] minmax(0, 1fr) [rev] auto [field] 4.75rem [cites] 3.25rem
+        [save] 2rem;
     }
     :global(html[data-split='on'][data-view='table'] .split) .c-authors {
       display: none;
