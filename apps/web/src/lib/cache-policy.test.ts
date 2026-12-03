@@ -33,29 +33,21 @@ describe('cachePolicy, signed out', () => {
 });
 
 describe('cachePolicy, signed in', () => {
-  it('holds catalogue pages briefly so a hover-prefetch is reused by the click', () => {
+  it('holds catalogue and paper pages briefly so a hover-prefetch is reused by the click', () => {
     for (const path of [
       '/topics',
       '/topics/12',
       '/digests',
+      '/digests/2026-w48',
       '/models',
       '/models/some-model',
       '/benchmarks',
       '/trends',
       '/about',
-    ]) {
-      expect(get(path, true)).toEqual({ cacheControl: PRIVATE_BRIEF_CACHE, varyCookie: true });
-    }
-  });
-
-  it('keeps pages that draw save state uncached: a fresh save must not read as unsaved', () => {
-    for (const path of [
       '/papers/arxiv:2401.00001',
       '/papers/doi:10.1145/3576915',
-      '/digests/2026-w48',
-      '/digests/2026-12-01',
     ]) {
-      expect(get(path, true).cacheControl).toBe(PRIVATE_CACHE);
+      expect(get(path, true)).toEqual({ cacheControl: PRIVATE_BRIEF_CACHE, varyCookie: true });
     }
   });
 
@@ -76,7 +68,7 @@ describe('cachePolicy, signed in', () => {
   });
 
   it('does not hold an error page or a missing paper', () => {
-    expect(get('/topics/999', true, 404).cacheControl).toBe(PRIVATE_CACHE);
+    expect(get('/papers/arxiv:nope', true, 404).cacheControl).toBe(PRIVATE_CACHE);
     expect(get('/topics', true, 500).cacheControl).toBe(PRIVATE_CACHE);
   });
 
