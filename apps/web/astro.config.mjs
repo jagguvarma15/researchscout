@@ -1,4 +1,6 @@
 // @ts-check
+import { fileURLToPath } from 'node:url';
+
 import { defineConfig } from 'astro/config';
 
 import node from '@astrojs/node';
@@ -11,6 +13,21 @@ import icon from 'astro-icon';
 
 import { THEME_SCRIPT_HASH } from './src/lib/csp.js';
 
+// client:ondemand - idle hydration that keeps a click made before the island woke up.
+// The directive itself, and why it exists, is in src/directives/ondemand.ts.
+/** @type {import('astro').AstroIntegration} */
+const ondemand = {
+  name: 'client-ondemand',
+  hooks: {
+    'astro:config:setup': ({ addClientDirective }) => {
+      addClientDirective({
+        name: 'ondemand',
+        entrypoint: fileURLToPath(new URL('./src/directives/ondemand.ts', import.meta.url)),
+      });
+    },
+  },
+};
+
 // SSR everywhere: the feed reflects the live database, so nothing is prerendered.
 //
 // Two adapters, chosen by where the build runs. Vercel sets VERCEL=1 in its build
@@ -22,7 +39,7 @@ export default defineConfig({
 
   adapter: process.env.VERCEL ? vercel() : node({ mode: 'standalone' }),
 
-  integrations: [svelte(), icon()],
+  integrations: [svelte(), icon(), ondemand],
 
   security: {
     // Astro emits this policy per response and hashes the inline scripts it renders for island
