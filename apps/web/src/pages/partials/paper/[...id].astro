@@ -1,0 +1,26 @@
+---
+// The preview pane's content: one paper as an HTML fragment, no document around it.
+// Fetched by lib/preview-controller.ts when a row is selected in the split view.
+//
+// Nothing here depends on who is asking - the save button's state is copied from the row
+// in the list - so the read is the same tokenless catalogue read the paper page makes and
+// shares its cache. The site gate still applies: middleware runs for this route like any
+// other.
+import PaperPreview from '../../../components/PaperPreview.astro';
+import { fetchPaper } from '../../../lib/api';
+
+export const partial = true;
+
+// Rest param for the same reason as the paper page: ids like doi:10.1145/n.m have slashes.
+const id = Astro.params.id ?? '';
+const paper = await fetchPaper(id);
+if (paper === null) Astro.response.status = 404;
+---
+
+{
+  paper === null ? (
+    <p class="pv-missing">Nothing is stored under {id}.</p>
+  ) : (
+    <PaperPreview paper={paper} />
+  )
+}
