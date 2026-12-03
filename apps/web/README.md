@@ -152,11 +152,33 @@ the focused width: the reading column (title, abstract, related work) and a deta
 is tall enough to show all of it. Narrower, the document order - head, details, body - is
 the single column.
 
+## Paper versions
+
+The API sends two facts about revisions and they are deliberately separate: `revised_at`
+(the paper has been revised, and when - known for every stored paper, because it is read
+from the source's dates) and `version` (the revision number - known only for papers
+fetched since it started being kept). `src/lib/versions.ts` turns them into words and
+never invents a number: a row reads "v3, revised Nov 30", or "revised Nov 30" when the
+number is missing, and nothing at all for a paper still at its first version.
+
+- **Rows** carry the mark in the byline (`.rev` in `PaperRow.astro`) in both forms; the
+  table and the list beside the preview pane show the short one ("v3") and keep the phrase
+  for screen readers. The table gives it an `auto` track after the title, which costs the
+  title nothing on rows without one.
+- **The preview pane** has a Version fact, and **the reading list** flags a paper revised
+  after it was saved.
+- **The paper page** draws the history from `GET /v1/papers/{id}/versions`, fetched in the
+  same round as everything else. Only versions the corpus fetched are recorded, plus the
+  first, so `versionTimeline` fills each run in between with a "not observed" row rather
+  than implying a complete record.
+- **`?revised=1`** narrows the feed and search to revised papers; the filter sidebar has
+  the checkbox and the feed shows a removable chip.
+
 ## Filters, math, and the reader
 
 The feed is URL-driven: the filter sidebar's Extract button serializes its controls into query
 params (`kind`, `group`, `category`, `days` or `year`/`month`, `author`, `venue`,
-`min_citations`, `sort`) and navigates, so every filtered view is a shareable URL and applied
+`min_citations`, `revised`, `sort`) and navigates, so every filtered view is a shareable URL and applied
 filters render as removable chips. `src/lib/taxonomy.ts` is a display-only mirror of the Python
 taxonomy — the server is authoritative for filtering, so drift shows as an empty result, never
 wrong data.
