@@ -1,8 +1,9 @@
 ---
-// The list / cards / table switch for a paper list's toolbar. Plain markup: the pressed
-// look is CSS keyed on html[data-view], which the pre-paint script sets before the first
-// frame, so the right button is lit on arrival with no script. lib/layout-controller.ts
-// handles the press and keeps aria-pressed true to what is painted.
+// The list / cards / table switch for a paper list's toolbar, and beside it the toggle for
+// the preview pane. Plain markup: the pressed look is CSS keyed on html[data-view] and
+// html[data-split], which the pre-paint script sets before the first frame, so the right
+// buttons are lit on arrival with no script. lib/layout-controller.ts handles the press
+// and keeps aria-pressed true to what is painted.
 import { Icon } from 'astro-icon/components';
 ---
 
@@ -18,6 +19,16 @@ import { Icon } from 'astro-icon/components';
   <button type="button" data-set-view="table" aria-pressed="false" title="Table view">
     <Icon name="lucide:rows-3" aria-hidden="true" />
     <span>Table</span>
+  </button>
+  <button
+    class="split-toggle"
+    type="button"
+    data-toggle-split
+    aria-pressed="false"
+    title="Preview pane beside the list"
+  >
+    <Icon name="lucide:columns-2" aria-hidden="true" />
+    <span>Preview</span>
   </button>
 </div>
 
@@ -63,6 +74,31 @@ import { Icon } from 'astro-icon/components';
   :global(html[data-view='table']) button[data-set-view='table'] {
     background: var(--accent-soft);
     color: var(--accent-ink);
+  }
+  /* The preview toggle is a second control sharing the pill: a hairline sets it apart from
+     the three-way choice, and it exists only where the pane can - at 80rem and up. */
+  .split-toggle {
+    display: none;
+  }
+  @media (min-width: 80rem) {
+    .split-toggle {
+      display: inline-flex;
+      position: relative;
+      margin-left: 7px;
+    }
+    .split-toggle::before {
+      content: '';
+      position: absolute;
+      left: -5px;
+      top: 20%;
+      bottom: 20%;
+      width: 1px;
+      background: var(--line);
+    }
+    :global(html[data-split='on']) .split-toggle {
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+    }
   }
   /* The table needs width it does not have below 48rem, where it falls back to the list:
      the option goes, and a stored table choice lights List. */
