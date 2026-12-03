@@ -93,6 +93,9 @@ On Vercel:
 
 - `FEED_TOKEN` - enables the Atom feed at `/feeds/digests.xml?token=<value>`; unset,
   the path answers 404. Share the full URL only with people who should have the feed.
+- `CATALOG_CACHE_TTL_MS` - how long the web server holds public catalogue reads in
+  process (default `30000`). Nothing to set unless a freshly published digest or topic
+  build must appear sooner than that; `0` turns the cache off.
 
 ## Moving data in or out
 
