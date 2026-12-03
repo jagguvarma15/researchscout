@@ -25,6 +25,11 @@ class PaperSummary(BaseModel):
     comment: str | None
     citation_count: int = 0
     published_at: datetime
+    # The newest revision seen (arXiv's vN); None where it was never recorded.
+    version: int | None = None
+    # When the paper was last revised, or None for one still at its first version. Known
+    # for every row, including those without a recorded version number.
+    revised_at: datetime | None = None
     source: str
     url: str | None
     pdf_url: str | None
@@ -40,6 +45,7 @@ class PaperSummary(BaseModel):
     def from_paper(
         cls, paper: Paper, *, score: float | None = None, reason: str | None = None
     ) -> Self:
+        revised = paper.updated_at is not None and paper.updated_at > paper.published_at
         return cls(
             id=paper.id,
             title=paper.title,
@@ -51,6 +57,8 @@ class PaperSummary(BaseModel):
             comment=paper.comment,
             citation_count=paper.citation_count,
             published_at=paper.published_at,
+            version=paper.version,
+            revised_at=paper.updated_at if revised else None,
             source=paper.source,
             url=paper.url,
             pdf_url=paper.pdf_url,
@@ -59,6 +67,32 @@ class PaperSummary(BaseModel):
             score=score,
             reason=reason,
         )
+
+
+class PaperVersionInfo(BaseModel):
+    """One recorded revision of a paper."""
+
+    version: int
+    # When the source says this version was submitted.
+    submitted_at: datetime | None = None
+    observed_at: datetime
+    # Against the version held before it; None when there was nothing to compare with.
+    title_changed: bool | None = None
+    abstract_changed: bool | None = None
+    comment: str | None = None
+    # This version at the source, when the source keeps old versions addressable.
+    url: str | None = None
+
+
+class PaperVersions(BaseModel):
+    """A paper's revision history, newest first.
+
+    Only versions that were fetched are listed, plus the first. ``current`` can therefore be
+    higher than the count of items: the versions between were never seen here.
+    """
+
+    current: int | None = None
+    items: list[PaperVersionInfo] = []
 
 
 class PaperList(BaseModel):
