@@ -17,13 +17,16 @@ import { heatFraction, heatRange, type HeatRange } from '../lib/heat';
 const selected = Astro.url.searchParams.get('b') ?? '';
 
 // Neither the headline strip nor the provider comparison depends on which benchmark is open,
-// so all four reads run together.
-const [listed, providerResult, headlineResult, freshnessResult] = await Promise.all([
-  fetchBenchmarks(),
-  fetchProviders(),
-  fetchHeadlineBenchmarks(),
-  fetchCatalogFreshness(),
-]);
+// so all four reads run together - and when the URL already names the benchmark, its
+// leaderboard joins them instead of waiting for the list to come back first.
+const [listed, providerResult, headlineResult, freshnessResult, selectedResult] =
+  await Promise.all([
+    fetchBenchmarks(),
+    fetchProviders(),
+    fetchHeadlineBenchmarks(),
+    fetchCatalogFreshness(),
+    selected ? fetchBenchmark(selected) : Promise.resolve(null),
+  ]);
 const benchmarksAsOf = freshnessResult.ok ? freshnessResult.data.benchmarks_at : null;
 const benchmarks = listed.ok ? listed.data : null;
 const listFailure = listed.ok ? null : listed.failure;
@@ -34,7 +37,8 @@ const headline = headlineResult.ok ? headlineResult.data : [];
 
 // The first one is the most measured, which is the most useful thing to open on.
 const current = benchmarks?.length ? selected || benchmarks[0].id : '';
-const detailResult = current ? await fetchBenchmark(current) : null;
+// Only the default (no ?b=) still has to wait: which benchmark is first is the list's to say.
+const detailResult = current ? (selectedResult ?? (await fetchBenchmark(current))) : null;
 const detail = detailResult?.ok ? detailResult.data : null;
 // Distinguished from a benchmark that is simply not in the catalogue: a failed fetch and an
 // unknown id want different things said about them.
