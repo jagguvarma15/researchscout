@@ -1,5 +1,6 @@
 import { defineMiddleware } from 'astro:middleware';
 
+import { fetchAccount } from './lib/api';
 import {
   SESSION_COOKIE,
   authEnabled,
@@ -8,15 +9,52 @@ import {
   sealSession,
   unsealSession,
 } from './lib/auth';
+import { cachePolicy, PRIVATE_CACHE, rendersShell } from './lib/cache-policy';
 import { type GateDecision, gateDecision, gateEnabled } from './lib/gate';
 import { captureError } from './lib/sentry-server';
+import { serverTimingHeader, withServerTiming } from './lib/server-timing';
+
+interface Rendered {
+  response: Response;
+  /** The Server-Timing value for this render, or null when it made no API calls. */
+  timing: string | null;
+}
+
+// A reader who still owes a terms acceptance gets the dialog in the page itself. That page
+// must never be held, even briefly: a copy reused after they accept would ask them again.
+function withhold(response: Response): Response {
+  if (!response.headers.has('cache-control')) response.headers.set('cache-control', PRIVATE_CACHE);
+  return response;
+}
 
 // Every page render passes through here, so this is the one choke point where a thrown
 // render can be reported before it becomes the default 500. Rethrown unchanged: the
 // response the reader sees is exactly what it was before reporting existed.
-async function rendered(next: () => Promise<Response>): Promise<Response> {
+//
+// It is also where a render's API calls are timed, and where the account read starts. The
+// layout needs the account on every page, and used to ask for it only once the page's own
+// reads had finished - one more network latency before the first byte, on every page. Asked
+// for here, before the page runs, it travels alongside them instead. Nothing awaits the
+// promise until the layout does; fetchAccount resolves null on any failure, never rejects.
+async function rendered(
+  context: { locals: App.Locals; url: URL; request: Request },
+  next: () => Promise<Response>,
+): Promise<Rendered> {
   try {
-    return await next();
+    const { result, marks, total } = await withServerTiming(async () => {
+      const { user, accessToken } = context.locals;
+      context.locals.account =
+        user && rendersShell(context.url.pathname, context.request.method)
+          ? fetchAccount(accessToken)
+          : Promise.resolve(null);
+      const response = await next();
+      // The layout has not necessarily run yet (the body streams), but it awaits this same
+      // promise before emitting anything, so waiting here costs the reader nothing and
+      // lets the header below count the account read.
+      const account = await context.locals.account;
+      return account !== null && !account.terms_accepted ? withhold(response) : response;
+    });
+    return { response: result, timing: marks.length > 0 ? serverTimingHeader(marks, total) : null };
   } catch (error) {
     await captureError(error);
     throw error;
@@ -33,12 +71,6 @@ const SECURITY_HEADERS: Record<string, string> = {
   'referrer-policy': 'strict-origin-when-cross-origin',
   'permissions-policy': 'camera=(), microphone=(), geolocation=(), interest-cohort=()',
 };
-
-// Pages that are the same for everyone can sit in a CDN cache; anything shaped by who you are
-// must not. The stale window is what keeps the site readable while the backend is asleep.
-const PUBLIC_CACHE = 'public, s-maxage=300, stale-while-revalidate=86400';
-const PRIVATE_CACHE = 'private, no-store';
-const PERSONAL_PATHS = ['/profile', '/saved', '/for-you', '/login', '/callback', '/logout'];
 
 // Who the request is acting as. With sign-in configured that is whoever the session cookie
 // says, or nobody; without it the site keeps its single built-in local user, so a local
@@ -85,19 +117,32 @@ function gateRefusal(decision: GateDecision, url: URL): Response | null {
   return redirect;
 }
 
-function harden(response: Response, context: { url: URL }, signedIn: boolean): Response {
+function harden(
+  response: Response,
+  context: { url: URL; request: Request },
+  signedIn: boolean,
+  timing: string | null = null,
+): Response {
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) response.headers.set(name, value);
   const policy = response.headers.get('content-security-policy');
   if (policy) response.headers.set('content-security-policy', relaxInlineStyles(policy));
-  if (response.headers.has('cache-control')) return response;
-
-  const path = context.url.pathname;
-  const personal = signedIn || PERSONAL_PATHS.some((prefix) => path.startsWith(prefix));
-  // The proxy carries account data and mutations either way; never let an edge hold it.
-  const proxied = path.startsWith('/api/');
-  response.headers.set('cache-control', personal || proxied ? PRIVATE_CACHE : PUBLIC_CACHE);
-  // One cached copy per signed-out visitor is the point; make that explicit to the edge.
-  if (!personal && !proxied) response.headers.set('vary', 'cookie');
+  if (!response.headers.has('cache-control')) {
+    // The rules live in lib/cache-policy.ts, where they are pinned by tests.
+    const { cacheControl, varyCookie } = cachePolicy({
+      path: context.url.pathname,
+      method: context.request.method,
+      status: response.status,
+      signedIn,
+    });
+    response.headers.set('cache-control', cacheControl);
+    // One copy per visitor is the point; make that explicit to whatever holds it.
+    if (varyCookie) response.headers.set('vary', 'cookie');
+  }
+  // Timings describe one render for one reader. A response the edge may hand to other
+  // visitors would carry numbers that were never theirs, so only private responses get them.
+  if (timing && response.headers.get('cache-control')?.startsWith('private')) {
+    response.headers.set('server-timing', timing);
+  }
   return response;
 }
 
@@ -107,7 +152,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
     context.locals.accessToken = null;
     // gateEnabled() requires authEnabled(), so the gate is off by definition here.
     context.locals.approved = true;
-    return harden(await rendered(next), context, true);
+    const local = await rendered(context, next);
+    return harden(local.response, context, true, local.timing);
   }
 
   const cookie = context.cookies.get(SESSION_COOKIE)?.value;
@@ -146,5 +192,6 @@ export const onRequest = defineMiddleware(async (context, next) => {
     );
     if (refusal) return harden(refusal, context, session !== null);
   }
-  return harden(await rendered(next), context, session !== null);
+  const page = await rendered(context, next);
+  return harden(page.response, context, session !== null, page.timing);
 });
