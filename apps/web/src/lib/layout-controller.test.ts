@@ -13,6 +13,7 @@ const SWITCH = `
     <button type="button" data-set-view="cards" aria-pressed="false"><svg><path /></svg>Cards</button>
     <button type="button" data-set-view="table" aria-pressed="false">Table</button>
   </div>
+  <button type="button" data-toggle-split aria-pressed="false">Preview</button>
   <button type="button" data-toggle-rail aria-pressed="false">Collapse</button>
   <input id="field" />
 `;
@@ -29,7 +30,16 @@ function key(target: EventTarget, init: KeyboardEventInit) {
   target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
 }
 
+// jsdom has no matchMedia, and the controller subscribes to one query as it starts.
+function stubMatchMedia() {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn().mockImplementation(() => ({ matches: wide, addEventListener: vi.fn() }))
+  );
+}
+
 beforeAll(() => {
+  stubMatchMedia();
   initLayoutController();
 });
 
@@ -41,11 +51,8 @@ beforeEach(() => {
     setItem: (k: string, v: string) => void store.set(k, v),
     removeItem: (k: string) => void store.delete(k),
   });
-  vi.stubGlobal(
-    'matchMedia',
-    vi.fn().mockImplementation(() => ({ matches: wide }))
-  );
-  for (const name of ['data-view', 'data-rail', 'data-motion']) {
+  stubMatchMedia();
+  for (const name of ['data-view', 'data-rail', 'data-split', 'data-motion']) {
     document.documentElement.removeAttribute(name);
   }
   document.body.innerHTML = SWITCH;
@@ -123,6 +130,26 @@ describe('the rail toggle', () => {
     wide = false;
     key(document.body, { key: '[' });
     expect(document.documentElement.hasAttribute('data-rail')).toBe(false);
+  });
+});
+
+describe('the preview toggle', () => {
+  const toggle = () => document.querySelector<HTMLElement>('[data-toggle-split]') as HTMLElement;
+
+  it('turns the split view on and off and keeps its pressed state', () => {
+    toggle().click();
+    expect(document.documentElement.getAttribute('data-split')).toBe('on');
+    expect(readPrefs().split).toBe('on');
+    expect(toggle().getAttribute('aria-pressed')).toBe('true');
+    toggle().click();
+    expect(document.documentElement.hasAttribute('data-split')).toBe(false);
+    expect('split' in readPrefs()).toBe(false);
+    expect(toggle().getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('follows a preset that turns the pane on', () => {
+    updatePrefs({ view: 'table', rail: 'collapsed', split: 'on' });
+    expect(toggle().getAttribute('aria-pressed')).toBe('true');
   });
 });
 
