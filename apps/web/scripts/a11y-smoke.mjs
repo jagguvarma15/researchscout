@@ -29,6 +29,8 @@ const PAGES = ['/', '/saved', '/for-you', '/topics', '/digests', '/models', '/be
 const LAYOUTS = [
   { name: 'cards', prefs: { view: 'cards' } },
   { name: 'table + icon rail', prefs: { view: 'table', rail: 'collapsed' } },
+  { name: 'preview pane', prefs: { split: 'on' } },
+  { name: 'table + icon rail + preview pane', prefs: { view: 'table', rail: 'collapsed', split: 'on' } },
 ];
 const WIDTHS = [
   { name: 'phone', viewport: { width: 390, height: 844 } },
@@ -94,6 +96,10 @@ async function auditPage(browser, viewportName, viewport, path, layout = null) {
     await page.goto(`${BASE}${path}`, { waitUntil: 'load' });
     // Let the islands hydrate; axe reads the settled tree.
     await page.waitForTimeout(800);
+    // With the preview pane on, audit it holding a paper rather than its resting text.
+    if (layout?.prefs.split && viewport.width >= 1280) {
+      await page.waitForSelector('[data-preview-of]', { timeout: 6000 }).catch(() => {});
+    }
     // Walk to the bottom and audit from there: the feed's scroll-driven reveal holds rows
     // below the fold at reduced opacity, and the timeline is bidirectional, so scrolling
     // back up would re-arm it - the settled state for the whole document is at the end.
