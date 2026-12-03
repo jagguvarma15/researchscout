@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from researchscout.answer import FastEntry
 from researchscout.retrieve.search import ScoredPaper
@@ -294,9 +294,39 @@ class MeResponse(BaseModel):
     email: str | None = None
     display_name: str | None = None
     avatar: str | None = None
+    # The stored appearance and layout envelope, exactly as the web app last sent it.
+    prefs: dict[str, Any] | None = None
     terms_required: str
     terms_accepted_version: str | None = None
     terms_accepted: bool
+
+
+class PrefsEnvelope(BaseModel):
+    """The web app's appearance and layout choices, as it stores them in the browser.
+
+    Every choice is an enumerated value and an absent one means the default, so the whole
+    thing is checked here rather than trusted: this is rendered back into page markup for
+    the next device. ``at`` is the client's clock in milliseconds when the choice was made;
+    the newest envelope wins on both sides.
+    """
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    v: Literal[2]
+    # Capped at the year 2100 so a broken clock cannot pin an envelope as newest forever.
+    at: int = Field(ge=0, le=4_102_444_800_000)
+    accent: Literal["forest", "ocean", "plum"] | None = None
+    font_size: Literal["small", "large"] | None = Field(default=None, alias="fontSize")
+    density: Literal["compact"] | None = None
+    motion: Literal["reduced"] | None = None
+    view: Literal["cards", "table"] | None = None
+    width: Literal["focused"] | None = None
+    rail: Literal["collapsed"] | None = None
+    split: Literal["on"] | None = None
+
+    def stored(self) -> dict[str, Any]:
+        """The JSON to keep: the web app's own key names, defaults left out."""
+        return self.model_dump(by_alias=True, exclude_none=True)
 
 
 class MeUpdate(BaseModel):
@@ -304,11 +334,13 @@ class MeUpdate(BaseModel):
 
     The avatar is a slug naming one of the web app's drawn set; the server checks the shape
     only, because the set lives in the web app and unknown values fall back to initials
-    there. An empty string clears it.
+    there. An empty string clears it. ``prefs`` replaces the stored envelope when it is
+    newer than the one held, and an explicit null clears it.
     """
 
     display_name: str | None = Field(default=None, min_length=1, max_length=80)
     avatar: str | None = Field(default=None, pattern=r"^[a-z0-9-]{0,32}$")
+    prefs: PrefsEnvelope | None = None
 
 
 class TermsAcceptance(BaseModel):
