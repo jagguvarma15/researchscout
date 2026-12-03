@@ -139,6 +139,59 @@ def test_avatar_patch_leaves_the_display_name(monkeypatch: pytest.MonkeyPatch) -
     assert (body["display_name"], body["avatar"]) == ("Ada", "navigator")
 
 
+def test_prefs_are_stored_and_echoed(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = _Store(UserRow(sub="local", display_name="Ada"))
+    envelope = {"v": 2, "at": 1000, "view": "table", "fontSize": "large", "rail": "collapsed"}
+    body = _client(monkeypatch, store).patch("/v1/me", json={"prefs": envelope}).json()
+    # The web app's own key names come back, defaults left out, and nothing else moved.
+    assert body["prefs"] == envelope
+    assert body["display_name"] == "Ada"
+
+
+def test_an_older_prefs_envelope_does_not_replace_a_newer_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    held = {"v": 2, "at": 2000, "view": "cards"}
+    store = _Store(UserRow(sub="local", prefs=held))
+    client = _client(monkeypatch, store)
+    stale = client.patch("/v1/me", json={"prefs": {"v": 2, "at": 1500, "view": "table"}}).json()
+    assert stale["prefs"] == held
+    fresh = client.patch("/v1/me", json={"prefs": {"v": 2, "at": 2500}}).json()
+    # An envelope with every choice at its default is still a choice: it resets the others.
+    assert fresh["prefs"] == {"v": 2, "at": 2500}
+
+
+def test_prefs_clear_with_an_explicit_null(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = _Store(UserRow(sub="local", prefs={"v": 2, "at": 2000, "view": "cards"}))
+    client = _client(monkeypatch, store)
+    assert client.patch("/v1/me", json={"prefs": None}).json()["prefs"] is None
+    # Absent is not null: a name change leaves whatever is stored.
+    store.row = UserRow(sub="local", prefs={"v": 2, "at": 2000})
+    assert client.patch("/v1/me", json={"display_name": "Ada"}).json()["prefs"] == {
+        "v": 2,
+        "at": 2000,
+    }
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"v": 1, "at": 1},
+        {"v": 2},
+        {"v": 2, "at": -1},
+        {"v": 2, "at": 1, "view": "mosaic"},
+        {"v": 2, "at": 1, "accent": "<script>"},
+        {"v": 2, "at": 1, "unknown": "x"},
+        {"v": 2, "at": 9_999_999_999_999_999},
+    ],
+)
+def test_prefs_reject_anything_outside_the_known_choices(
+    monkeypatch: pytest.MonkeyPatch, bad: dict[str, Any]
+) -> None:
+    response = _client(monkeypatch, _Store()).patch("/v1/me", json={"prefs": bad})
+    assert response.status_code == 422
+
+
 def test_display_name_patch_leaves_the_avatar(monkeypatch: pytest.MonkeyPatch) -> None:
     store = _Store(UserRow(sub="local", display_name="Ada", avatar="cook"))
     body = _client(monkeypatch, store).patch("/v1/me", json={"display_name": "Grace"}).json()
