@@ -5,13 +5,13 @@ import AvatarPicker from '../components/AvatarPicker.svelte';
 import EmptyState from '../components/EmptyState.astro';
 import InterestsEditor from '../components/InterestsEditor.svelte';
 import Base from '../layouts/Base.astro';
-import { fetchAccount, fetchInterests } from '../lib/api';
+import { fetchInterests } from '../lib/api';
 import { isAvatarSlug } from '../lib/avatars';
 
 const user = Astro.locals.user;
 const token = Astro.locals.accessToken;
 const [interests, account] = user
-  ? await Promise.all([fetchInterests(token), fetchAccount(token)])
+  ? await Promise.all([fetchInterests(token), Astro.locals.account])
   : [null, null];
 // Deleting an account only means anything when there is an identity provider behind it; a
 // local install has one built-in user that other rows point at.
@@ -29,8 +29,8 @@ const initials =
     .toUpperCase() || '?';
 ---
 
-{/* The account fetched here doubles as the shell's: passing it down is what keeps this the
-    one page that does not ask the API for the account twice per request. */}
+{/* The account read the middleware started doubles as this page's own: awaited beside the
+    interests above, then handed to the shell so it is read once per request. */}
 <Base title="Profile" account={account}>
   <div class="prose-page profile">
     <header class="hero">
