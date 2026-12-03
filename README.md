@@ -28,6 +28,9 @@
 - In-app PDF reading, and math that renders properly in titles and abstracts.
 - Revision tracking: a paper its authors have updated says so in every list, the feed can
   be narrowed to revised papers, and the paper page keeps the history of the versions seen.
+- Saved views: name a set of filters together with the layout it is read in, and open it
+  again from the feed toolbar on any device. Up to twelve per account, in an order you
+  choose.
 
 **Scope.** The corpus is computing, statistics and mathematics: a paper belongs if it
 carries a `cs`, `stat`, `eess`, `math` or `math-ph` category anywhere in its list.
