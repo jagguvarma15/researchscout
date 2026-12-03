@@ -25,9 +25,12 @@ import 'katex/dist/katex.min.css';
 //   (lib/preview-controller.ts) and a.title is the element whose press selects it.
 // - The cards and table views at the end of the stylesheet are CSS over this same markup,
 //   switched by html[data-view] inside a list that opts in with data-views. The table
-//   places cells by class (.title, .authors, .badge-primary, .cites, .sig, the save
+//   places cells by class (.title, .authors, .rev, .badge-primary, .cites, .sig, the save
 //   button, .dismiss), so each of those must stay one element that is a child of
 //   .row-head, .meta or .tags.
+// - A revised paper carries its mark twice in .rev: the phrase the list writes
+//   ("v3, revised Nov 30") and the short form a table cell has room for ("v3"). Exactly
+//   one is visible at a time and the phrase is the one a screen reader always hears.
 import { Icon } from 'astro-icon/components';
 
 import SaveButton from './SaveButton.astro';
@@ -36,6 +39,7 @@ import { type PaperSummary } from '../lib/api';
 import { renderMathHTML } from '../lib/math';
 import { morphName } from '../lib/morph';
 import { categoryName } from '../lib/taxonomy';
+import { versionLabel, versionShort } from '../lib/versions';
 
 interface Props {
   paper: PaperSummary;
@@ -79,6 +83,9 @@ const badges = { primary, rest: restCats.slice(0, 3), more: Math.max(0, restCats
 // Human-readable keywords when enrichment has run; the category codes are the fallback,
 // so the row carries one chip strip either way, never two.
 const keywords = (paper.keywords ?? []).slice(0, 3);
+
+// Empty for a paper still at its first version, which is nearly all of them.
+const revision = versionLabel(paper);
 ---
 
 <li
@@ -125,6 +132,17 @@ const keywords = (paper.keywords ?? []).slice(0, 3);
           <span class="sep">{' · '}</span>
           {paper.citation_count}
           <span class="unit"> citation{paper.citation_count === 1 ? '' : 's'}</span>
+        </span>
+      )
+    }
+    {
+      revision && (
+        <span class="rev">
+          <span class="sep">{' · '}</span>
+          <span class="rev-long">{revision}</span>
+          <span class="rev-short" aria-hidden="true">
+            {versionShort(paper)}
+          </span>
         </span>
       )
     }
@@ -295,6 +313,19 @@ const keywords = (paper.keywords ?? []).slice(0, 3);
   .note,
   .cites {
     color: var(--muted);
+  }
+  /* A revision is news about a paper the reader may already know, so it is the one part
+     of the byline in the accent ink. The separator stays the byline's own colour. */
+  .rev {
+    white-space: nowrap;
+  }
+  .rev-long,
+  .rev-short {
+    color: var(--accent-ink);
+    font-weight: var(--weight-semibold);
+  }
+  .rev-short {
+    display: none;
   }
   .tags {
     display: flex;
@@ -515,7 +546,7 @@ const keywords = (paper.keywords ?? []).slice(0, 3);
          <main> sets the two properties below when any row carries one, and an unset
          property contributes nothing to the template. */
       grid-template-columns:
-        [title] minmax(0, 1fr) [authors] 12rem [field] 4.75rem [cites] 3.25rem
+        [title] minmax(0, 1fr) [rev] auto [authors] 12rem [field] 4.75rem [cites] 3.25rem
         var(--table-sig-col,) [save] 2rem var(--table-dismiss-col,);
       column-gap: 0.75rem;
       align-items: center;
@@ -562,12 +593,26 @@ const keywords = (paper.keywords ?? []).slice(0, 3);
       font-variant-numeric: tabular-nums;
       text-align: right;
     }
+    /* The version sits against the title it belongs to. Its track is sized by its own
+       content, so it takes nothing from the title on the many rows that have none, and
+       only the title's flexible track gives way - the fixed columns after it stay aligned
+       from row to row. */
+    :global(html[data-view='table'] ul[data-views]) .rev {
+      grid-column: rev;
+      grid-row: 1;
+      font-size: var(--text-xs);
+    }
+    :global(html[data-view='table'] ul[data-views]) .rev-short {
+      display: inline;
+    }
     /* The dot and the word are for the sentence the list view writes; the column header
        says "Cites" here. Clipped rather than removed so a screen reader still hears
-       "14 citations". */
-    :global(html[data-view='table'] ul[data-views]) .cites .sep {
+       "14 citations", and "v3, revised Nov 30" where the cell shows "v3". */
+    :global(html[data-view='table'] ul[data-views]) .cites .sep,
+    :global(html[data-view='table'] ul[data-views]) .rev .sep {
       display: none;
     }
+    :global(html[data-view='table'] ul[data-views]) .rev-long,
     :global(html[data-view='table'] ul[data-views]) .cites .unit {
       position: absolute;
       width: 1px;
@@ -630,7 +675,22 @@ const keywords = (paper.keywords ?? []).slice(0, 3);
     /* Table: half the width cannot hold seven columns. Authors, signal and dismiss go -
        all three are in the pane or one view switch away - and the title gets the room. */
     :global(html[data-split='on'][data-view='table'] .split ul[data-views]) .row {
-      grid-template-columns: [title] minmax(0, 1fr) [field] 4.75rem [cites] 3.25rem [save] 2rem;
+      grid-template-columns:
+        [title] minmax(0, 1fr) [rev] auto [field] 4.75rem [cites] 3.25rem
+        [save] 2rem;
+    }
+    /* List: the byline is half as wide here, so the mark shortens the way the table's
+       does; the pane's Version fact carries the date. */
+    :global(html[data-split='on']:not([data-view]) .split ul[data-views]) .rev-short {
+      display: inline;
+    }
+    :global(html[data-split='on']:not([data-view]) .split ul[data-views]) .rev-long {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
     }
     :global(html[data-split='on'][data-view='table'] .split ul[data-views]) .authors,
     :global(html[data-split='on'][data-view='table'] .split ul[data-views]) .tags > :global(.sig),
