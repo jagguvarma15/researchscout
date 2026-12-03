@@ -99,6 +99,8 @@ nothing a reader chose is dropped. `at` is the time of the last change.
 - **Width** (`data-width='focused'`) holds the page column to `--focus-width`.
 - **Rail** (`data-rail='collapsed'`) shrinks the side rail to icons above 64rem; the
   button at its foot and the `[` key toggle it.
+- **Split** (`data-split='on'`) puts a preview pane beside the list at 80rem and up; see
+  the next section.
 - **Presets** (`src/lib/presets.ts`) set view, width, rail and split together from the
   settings panel. A preset is not stored: the active one is worked out from the four
   values, so changing one by hand reads as Custom.
@@ -115,9 +117,40 @@ keeps whichever envelope has the newer `at`. The theme and the feed defaults are
 the envelope and stay with the device.
 
 `node scripts/layout-smoke.mjs` (API up, after a build) presses the controls, applies a
-preset and checks a second browser with nothing stored paints the synced layout first.
+preset, checks a second browser with nothing stored paints the synced layout first, and
+walks the preview pane: selecting, the keyboard, the address, saving from the pane, and
+titles staying links where there is no pane.
 A harness that seeds `rs-prefs` must leave `at` out: a stamped seed is sent to the local
 account and then adopted by every later run.
+
+## The preview pane and the paper page
+
+With the split view on and the window at least 80rem wide, a list wrapped in
+`src/components/SplitView.astro` narrows to a column and a pane beside it holds the
+selected paper. The wrapper is plain markup and its grid is reserved by CSS from the html
+attribute, so nothing shifts when the script arrives. Below 80rem, or with the preference
+off, the pane is `display: none` and a title is an ordinary link.
+
+- **What the pane shows** is `src/components/PaperPreview.astro`, rendered on the server
+  by the partial route `src/pages/partials/paper/[...id].astro` - so the math is typeset
+  there and KaTeX stays out of client bundles. The fragment is the same for every reader
+  (the save state is copied from the row) and is cached like a catalogue page.
+- **The behaviour** is `src/lib/preview-controller.ts`: a press on `a.title` selects the
+  row (`aria-current`) and loads its fragment, `j` and `k` move, Enter opens the full
+  page, Esc closes, and `?p=` in the address brings a reload back to the same paper. It is
+  imported only when the pane is on screen (`loadPreviewWhenNeeded` in
+  `layout-controller.ts`), together with `src/styles/preview.css`, which styles the
+  fragment - a partial response carries no stylesheet of its own.
+- **Rows give way to the pane**: the list hides its abstracts and the table drops to
+  title, field, citations and save. Those rules are the "Split view" block at the end of
+  `PaperRow.astro`.
+
+The paper page (`src/pages/papers/[...id].astro`) is two columns when its own column is at
+least 56rem wide - a container query, so it holds with the rail open or collapsed and with
+the focused width: the reading column (title, abstract, related work) and a details column
+(save, ask, cite, signal, facts, categories, keywords) that stays pinned while the window
+is tall enough to show all of it. Narrower, the document order - head, details, body - is
+the single column.
 
 ## Filters, math, and the reader
 
