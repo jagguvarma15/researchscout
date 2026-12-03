@@ -11,7 +11,13 @@ from sqlalchemy.orm import Session
 
 from researchscout.api.auth import User, optional_user
 from researchscout.api.deps import get_embedder, get_session
-from researchscout.api.schemas import PaperList, PaperSummary, RelatedPapers
+from researchscout.api.schemas import (
+    PaperList,
+    PaperSummary,
+    PaperVersionInfo,
+    PaperVersions,
+    RelatedPapers,
+)
 from researchscout.embed.base import Embedder
 from researchscout.retrieve.search import retrieve
 from researchscout.schema import Paper
@@ -22,6 +28,7 @@ from researchscout.store.facets import PaperFacets
 from researchscout.store.models import ExternalIdRow, PaperEmbeddingRow, PaperRow
 from researchscout.store.papers import count_papers, get_paper, get_papers, list_papers
 from researchscout.store.vectors import search as vector_search
+from researchscout.store.versions import list_versions
 from researchscout.taxonomy import all_subjects, all_topics
 
 router = APIRouter(tags=["papers"])
@@ -66,6 +73,7 @@ def papers_index(
     venue: Annotated[str | None, Query(max_length=100)] = None,
     keyword: Annotated[list[str] | None, Query()] = None,
     min_citations: Annotated[int | None, Query(ge=0)] = None,
+    revised: Annotated[bool | None, Query()] = None,
     sort: Annotated[Literal["newest", "citations", "activity"], Query()] = "newest",
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -74,7 +82,8 @@ def papers_index(
 
     ``subject`` names a field (repeat it to widen); ``topic`` names a technique. Values within
     an axis are alternatives and the axes narrow each other, so ``subject=ai&topic=rl`` means
-    machine learning papers about reinforcement learning.
+    machine learning papers about reinforcement learning. ``revised=true`` keeps only papers
+    their authors have revised since first submitting them.
 
     Under ``q`` the facets still apply to both retrieval legs, but ``sort``/``offset`` are
     inert and ``total`` is null — search returns at most ``limit`` ranked results.
@@ -99,6 +108,7 @@ def papers_index(
         venue=venue,
         keywords=keyword or None,
         min_citations=min_citations,
+        revised=revised or None,
     )
     if q:
         # The feed's search box stays on the fast first-stage path; ask/chat rerank instead.
@@ -181,6 +191,38 @@ def paper_related(
         references=summaries(reference_ids),
         cited_by=summaries(citing_ids),
         similar=summaries(similar_ids),
+    )
+
+
+@router.get("/papers/{paper_id:path}/versions")
+def paper_versions(
+    paper_id: str,
+    session: Annotated[Session, Depends(get_session)],
+) -> PaperVersions:
+    """The revisions recorded for a paper, newest first. Registered before the detail route
+    for the same reason as ``/related``.
+
+    A paper whose version was never recorded answers with an empty history rather than 404:
+    the paper exists, and "nothing known" is the truthful reading.
+    """
+    paper = get_paper(session, paper_id)
+    if paper is None:
+        raise HTTPException(status_code=404, detail=f"unknown paper id: {paper_id}")
+    arxiv = paper.external_ids.get("arxiv")
+    return PaperVersions(
+        current=paper.version,
+        items=[
+            PaperVersionInfo(
+                version=item.version,
+                submitted_at=item.submitted_at,
+                observed_at=item.observed_at,
+                title_changed=item.title_changed,
+                abstract_changed=item.abstract_changed,
+                comment=item.comment,
+                url=f"https://arxiv.org/abs/{arxiv}v{item.version}" if arxiv else None,
+            )
+            for item in list_versions(session, paper.id)
+        ],
     )
 
 
