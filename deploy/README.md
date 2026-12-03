@@ -82,7 +82,11 @@ On the Railway `api` service:
   thousands of papers the other two collapse: average-linkage agglomerative chains into one
   cluster and hdbscan either does the same or leaves most papers unclustered.
 - `RS_SCHEDULER_REVISIONS_AT=01:30` - the arXiv revisions sweep (v2s, DOIs, journal
-  references) gets its nightly slot; unset, it never runs.
+  references) gets its nightly slot; unset, it never runs. This is also what keeps the
+  version history current: without it a revision is noticed only when the paper falls
+  inside an ingest window again, which for most papers is never. Version numbers for the
+  papers already stored come from a one-time `railway ssh` then `scout versions backfill`,
+  which reads the retained raw payloads and makes no requests.
 - Signal source credentials: `GITHUB_TOKEN` (then flip `code_adoption.enabled` in
   `config/sources.yaml` - the connector burns anonymous rate limits without it),
   `OPENALEX_API_KEY` (the citation fallback self-skips keyless), `BLUESKY_IDENTIFIER`
