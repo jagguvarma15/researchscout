@@ -12,6 +12,7 @@ import SaveButton from './SaveButton.astro';
 import { type PaperSummary } from '../lib/api';
 import { renderMathHTML, stripMath } from '../lib/math';
 import { categoryName } from '../lib/taxonomy';
+import { versionFact } from '../lib/versions';
 
 interface Props {
   paper: PaperSummary;
@@ -30,6 +31,8 @@ const published = new Date(paper.published_at).toLocaleDateString('en-US', {
   timeZone: 'UTC',
 });
 const venue = paper.venue ?? paper.comment;
+// "v3, revised Nov 30", "v1", or nothing for a paper whose version was never recorded.
+const version = versionFact(paper);
 const href = `/papers/${paper.id}`;
 ---
 
@@ -59,6 +62,14 @@ const href = `/papers/${paper.id}`;
       <dt>Citations</dt>
       <dd class="pv-num">{paper.citation_count.toLocaleString('en-US')}</dd>
     </div>
+    {
+      version && (
+        <div>
+          <dt>Version</dt>
+          <dd>{version}</dd>
+        </div>
+      )
+    }
     {/* Filled by the controller with the row's own meter, which reads relative to the
         list the row is in; hidden until then. */}
     <div data-preview-signal-cell hidden>
