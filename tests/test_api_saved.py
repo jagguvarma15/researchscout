@@ -98,6 +98,42 @@ def test_my_saved_lists_the_library(monkeypatch: pytest.MonkeyPatch) -> None:
     assert body["tags"] == ["rl"]
 
 
+def test_my_saved_passes_a_limit_through(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, object] = {}
+
+    def fake_list(session: object, sub: str, **kwargs: object) -> list[object]:
+        seen.update(kwargs)
+        return [_entry()]
+
+    monkeypatch.setattr(saved_router, "list_saved", fake_list)
+    monkeypatch.setattr(saved_router, "saved_tags", lambda *a: ["rl", "theory"])
+    response = _client().get("/v1/me/saved", params={"limit": 5})
+    assert response.status_code == 200
+    assert seen["limit"] == 5
+    # The vocabulary is the reader's whole set even when the page of items is trimmed.
+    assert response.json()["tags"] == ["rl", "theory"]
+
+
+def test_my_saved_is_unlimited_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, object] = {}
+
+    def fake_list(session: object, sub: str, **kwargs: object) -> list[object]:
+        seen.update(kwargs)
+        return []
+
+    monkeypatch.setattr(saved_router, "list_saved", fake_list)
+    monkeypatch.setattr(saved_router, "saved_tags", lambda *a: [])
+    assert _client().get("/v1/me/saved").status_code == 200
+    assert seen["limit"] is None
+
+
+@pytest.mark.parametrize("bad", ["0", "-1", "201", "many"])
+def test_my_saved_rejects_an_out_of_range_limit(bad: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(saved_router, "list_saved", lambda *a, **k: [])
+    monkeypatch.setattr(saved_router, "saved_tags", lambda *a: [])
+    assert _client().get("/v1/me/saved", params={"limit": bad}).status_code == 422
+
+
 def test_patch_applies_only_provided_fields(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: dict[str, object] = {}
 
