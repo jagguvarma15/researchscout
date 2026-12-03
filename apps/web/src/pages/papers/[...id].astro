@@ -12,7 +12,7 @@ import {
   fetchModels,
   fetchPaper,
   fetchRelated,
-  fetchSaved,
+  fetchSavedIds,
   type AiModel,
   type PaperSummary,
 } from '../../lib/api';
@@ -22,16 +22,22 @@ import { categoryName } from '../../lib/taxonomy';
 
 // Rest param, not a plain [id]: canonical ids like doi:10.1145/nnn.mmm contain slashes.
 const id = Astro.params.id ?? '';
-const paper = await fetchPaper(id);
+// Every read this page makes is keyed on the id in the URL, so none has to wait for another.
+// They used to run in a chain - the paper, then the whole reading list to answer one yes/no,
+// then the neighborhood and the catalogue - which put three network latencies ahead of the
+// first byte where one will do. For an id that is not stored, the three auxiliary reads
+// come back empty or 404 and are discarded with the rest.
+const [paper, savedResult, related, catalogue] = await Promise.all([
+  fetchPaper(id),
+  fetchSavedIds(Astro.locals.accessToken),
+  fetchRelated(id),
+  fetchModels({ paperId: id }),
+]);
 if (paper === null) {
   Astro.response.status = 404;
 }
 
-let saved = false;
-if (paper !== null) {
-  const savedResult = await fetchSaved(Astro.locals.accessToken);
-  saved = savedResult.ok && savedResult.data.some((p) => p.id === paper.id);
-}
+const saved = paper !== null && savedResult.ok && savedResult.data.includes(paper.id);
 
 // The real neighborhood: citation-graph references and citers plus embedding neighbors,
 // one endpoint. The detail response carries the paper's own momentum in score, so the
@@ -45,10 +51,6 @@ const signalScore: number | null = paper?.score ?? null;
 // paper's own neighborhood - itself and its related work.
 let signalMax = 1;
 if (paper !== null) {
-  const [related, catalogue] = await Promise.all([
-    fetchRelated(paper.id),
-    fetchModels({ paperId: paper.id }),
-  ]);
   if (related !== null) {
     relatedSections = [
       { title: 'Cited by', items: related.cited_by },
