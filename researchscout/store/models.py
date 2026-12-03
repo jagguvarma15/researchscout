@@ -42,6 +42,9 @@ class PaperRow(Base):
     citation_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The newest source revision seen (arXiv's vN). NULL for rows stored before revisions
+    # were recorded and for sources that have none.
+    version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     source: Mapped[str] = mapped_column(String)
     url: Mapped[str | None] = mapped_column(Text, nullable=True)
     pdf_url: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -53,6 +56,31 @@ class PaperRow(Base):
     row_updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class PaperVersionRow(Base):
+    """One revision of a paper as this corpus came to know it.
+
+    A row exists for each version that was fetched, plus the first version, whose date the
+    source reports on every later one. Versions in between that were never fetched have no
+    row: the gap is real and the reader is shown it as one.
+    """
+
+    __tablename__ = "paper_versions"
+
+    paper_id: Mapped[str] = mapped_column(
+        ForeignKey("papers.id", ondelete="CASCADE"), primary_key=True
+    )
+    version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # When the source says this version was submitted.
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    observed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    # Against the previous version held here; NULL when there was nothing to compare with.
+    title_changed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    abstract_changed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    comment: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class ExternalIdRow(Base):
