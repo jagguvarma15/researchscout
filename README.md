@@ -26,6 +26,8 @@
 - A models and benchmarks catalogue (Epoch AI + Hugging Face) where a model whose paper is
   in the corpus links straight to it.
 - In-app PDF reading, and math that renders properly in titles and abstracts.
+- Revision tracking: a paper its authors have updated says so in every list, the feed can
+  be narrowed to revised papers, and the paper page keeps the history of the versions seen.
 
 **Scope.** The corpus is computing, statistics and mathematics: a paper belongs if it
 carries a `cs`, `stat`, `eess`, `math` or `math-ph` category anywhere in its list.
@@ -75,6 +77,10 @@ uv run scout ingest --since 2026-01-01 --category 'cs.*' --resume    # repeat pe
 uv run scout index                                                   # embeddings; hours on CPU
 uv run scout ingest --source semantic_scholar                        # citation counts
 ```
+
+Papers stored before revisions were tracked have no version number. `uv run scout versions
+backfill` fills what the retained raw payloads still know, without touching the network,
+and is safe to repeat; every later fetch records its own.
 
 A corpus gathered before the scope narrowed can be cleaned with `scout db prune-scope
 --dry-run` (without the flag it deletes - the one irreversible command here, so back up
