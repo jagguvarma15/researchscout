@@ -57,6 +57,8 @@
   /* Layout. The rail is fixed to the right edge below the header, so pages reserve
      its width and the header pins its own height for the rail to start under. */
   --rail-width: 13rem;
+  /* The reading column the focused width setting narrows the page to. */
+  --focus-width: 64rem;
   /* The header's full height including the top safe-area inset it carries as padding in
      installed mode (zero in a browser). Everything that hangs off the header - sticky day
      headings, the wide rail's top, the search panel - offsets by this token, so they all
@@ -298,6 +300,16 @@ svg[data-icon] {
   height: 1em;
   flex-shrink: 0;
   vertical-align: -0.125em;
+}
+
+/* The collapsed rail: the reader's choice of an icon strip in place of the labelled rail.
+   Only where the rail is a column - below 64rem it is a drawer and always opens in full.
+   Everything that reserves the rail's width reads this one token, so the page, the footer
+   and the focused column all follow. */
+@media (min-width: 64.01rem) {
+  html[data-rail='collapsed'] {
+    --rail-width: 3.75rem;
+  }
 }
 
 /* Layout: a wide, left-anchored page in the documentation-site register —
