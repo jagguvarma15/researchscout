@@ -1,0 +1,63 @@
+---
+// The column header for the table view of a paper list. Shown only when the reader has
+// chosen the table (html[data-view='table']) and the window is wide enough for it; in the
+// list and cards views it takes no space.
+//
+// The rows are not table rows - they are the same list items the other views use, each
+// its own grid (see the view-mode rules in PaperRow.astro) - so this is a visual legend
+// for the columns rather than a header a screen reader can associate cells with, and it is
+// hidden from the accessibility tree: every row already reads as a complete sentence.
+---
+
+<div class="table-head" aria-hidden="true">
+  <span class="c-title">Title</span>
+  <span class="c-authors">Authors</span>
+  <span class="c-field">Field</span>
+  <span class="c-cites">Cites</span>
+  <span class="c-sig">Signal</span>
+</div>
+
+<style>
+  .table-head {
+    display: none;
+  }
+  @media (min-width: 48rem) {
+    :global(html[data-view='table']) .table-head {
+      display: grid;
+      /* The same template as a row, read from the same two properties on <main>, plus the
+         row's own padding and the list's 1px border so the labels sit over their cells. */
+      grid-template-columns:
+        [title] minmax(0, 1fr) [authors] 12rem [field] 4.75rem [cites] 3.25rem
+        var(--table-sig-col,) [save] 2rem var(--table-dismiss-col,);
+      column-gap: 0.75rem;
+      padding: 0 calc(0.9rem + 1px) 0.4rem;
+      color: var(--muted);
+      font-size: 0.6875rem;
+      font-weight: var(--weight-semibold);
+      letter-spacing: var(--track-caps-wide);
+      text-transform: uppercase;
+    }
+    .c-title {
+      grid-column: title;
+    }
+    .c-authors {
+      grid-column: authors;
+    }
+    .c-field {
+      grid-column: field;
+    }
+    .c-cites {
+      grid-column: cites;
+      text-align: right;
+    }
+    /* Only where the page has a signal column at all; without one the name has no line
+       to sit on. */
+    .c-sig {
+      display: none;
+    }
+    :global(html[data-view='table'] main:has(ul[data-views] .sig)) .c-sig {
+      display: block;
+      grid-column: sig;
+    }
+  }
+</style>
