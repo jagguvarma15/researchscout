@@ -276,6 +276,14 @@ async function shootLayouts(browser) {
 async function discoverDetails() {
   const probes = [
     ['paper', '/api/papers?limit=1', (body) => body.items?.[0]?.id, (id) => `/papers/${id}`],
+    // A paper its authors have revised, for the version history card; none in a corpus
+    // that has not met one yet, and the shots are then skipped by name.
+    [
+      'revised',
+      '/api/papers?revised=true&days=365&limit=1',
+      (body) => body.items?.[0]?.id,
+      (id) => `/papers/${id}`,
+    ],
     ['digest', '/api/digests', (body) => body.items?.[0]?.slug, (slug) => `/digests/${slug}`],
     ['topic', '/api/topics', (body) => body.items?.[0]?.id, (id) => `/topics/${id}`],
   ];
@@ -309,6 +317,11 @@ async function shootSurfaces(browser, details) {
     // Wide enough for the reading column to reach its cap and the page to centre.
     ['desktop-paper-wide', details.paper, { width: 1600, height: 900 }, null],
     ['desktop-paper-dark', details.paper, { width: 1280, height: 900 }, 'dark'],
+    ['desktop-paper-revised', details.revised, { width: 1440, height: 1000 }, null],
+    ['desktop-paper-revised-dark', details.revised, { width: 1440, height: 1000 }, 'dark'],
+    ['phone-paper-revised', details.revised, { width: 390, height: 844 }, null],
+    // The revision marks in the byline, and the Revised chip that filters to them.
+    ['desktop-feed-revised', '/?revised=1&days=90', { width: 1280, height: 900 }, null],
     ['desktop-digest-issue', details.digest, { width: 1280, height: 900 }, null],
     ['desktop-digest-issue-dark', details.digest, { width: 1280, height: 900 }, 'dark'],
     ['phone-digest-issue', details.digest, { width: 390, height: 844 }, null],
