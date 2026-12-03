@@ -21,6 +21,7 @@
     { keys: ['Enter'], does: 'Open the highlighted result, or ask Scout' },
     { keys: ['Left', 'Right'], does: 'Turn pages in the PDF reader' },
     { keys: ['['], does: 'Collapse or expand the side rail' },
+    { keys: ['j', 'k'], does: 'Move through the list while the preview pane is open' },
     { keys: ['Esc'], does: 'Close whatever is open' },
     { keys: ['?'], does: 'This sheet' },
   ];
