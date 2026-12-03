@@ -3,6 +3,8 @@
 // shelf and say so; the remaining helpers return null on any failure, which reads as a
 // quietly degraded page rather than a 500 when the API is down.
 
+import { recordApiCall } from './server-timing';
+
 export interface Author {
   name: string;
   affiliation: string | null;
@@ -71,7 +73,14 @@ export function apiHeaders(token?: string | null): Record<string, string> {
   return headers;
 }
 
-export async function fetchPapers(params: FeedParams): Promise<CatalogResult<PaperPage>> {
+// The listing is the one tokenless-capable read whose answer depends on who asks: the API
+// leaves a signed-in reader's dismissed papers out of the feed. So the feed passes the
+// reader's token, and the in-process cache is offered only to a search, which dismissals
+// never touch - a cached feed would hand one reader's list to the next.
+export async function fetchPapers(
+  params: FeedParams,
+  token?: string | null,
+): Promise<CatalogResult<PaperPage>> {
   const search = new URLSearchParams({ limit: String(PAGE_SIZE) });
   if (params.q) search.set('q', params.q);
   if (params.days) search.set('days', params.days);
@@ -88,29 +97,30 @@ export async function fetchPapers(params: FeedParams): Promise<CatalogResult<Pap
   if (!params.q && params.page && params.page > 1) {
     search.set('offset', String((params.page - 1) * PAGE_SIZE));
   }
+  // The token is what lets the API leave a reader's dismissed papers out of the feed. A
+  // search ignores dismissals by design, so it goes without one and its answer - the same
+  // for every reader - can be shared; the feed is never held, token or not.
+  const searching = Boolean(params.q);
   const result = await readCatalog<{ items: PaperSummary[]; total: number | null }>(
     `/v1/papers?${search}`,
+    searching ? null : token,
+    { cacheable: searching },
   );
   return result.ok
     ? { ok: true, data: { items: result.data.items, total: result.data.total } }
     : result;
 }
 
-export async function fetchSaved(token?: string | null): Promise<CatalogResult<PaperSummary[]>> {
-  const result = await readCatalog<{ items: PaperSummary[] }>('/v1/me/saved', token);
-  return result.ok ? { ok: true, data: result.data.items } : result;
-}
-
-// Just the saved paper ids - what the feed pages need to light save buttons, without pulling
-// the whole library. A pre-wave backend serves no such route; the 404 falls into the failure
-// path and callers render an empty saved set, exactly as they already tolerate for fetchSaved.
+// Just the saved paper ids - what a page needs to light its save buttons, without pulling
+// the whole library. A failure reads as an empty saved set: buttons render unsaved rather
+// than the page failing.
 export async function fetchSavedIds(token?: string | null): Promise<CatalogResult<string[]>> {
   const result = await readCatalog<{ ids: string[] }>('/v1/me/saved/ids', token);
   return result.ok ? { ok: true, data: result.data.ids } : result;
 }
 
-// The reading list with its library fields - what /saved renders. fetchSaved above stays
-// for the pages that only need the id set.
+// The reading list with its library fields - what /saved renders, and with a limit the
+// feed's short preview.
 export interface SavedPaperItem extends PaperSummary {
   status: 'to-read' | 'reading' | 'done';
   tags: string[];
@@ -129,6 +139,8 @@ export interface SavedListParams {
   tag?: string;
   q?: string;
   sort?: string;
+  /** Newest saves first, at most this many - the feed's preview strip wants five. */
+  limit?: number;
 }
 
 export async function fetchSavedList(
@@ -140,6 +152,7 @@ export async function fetchSavedList(
   if (params.tag) search.set('tag', params.tag);
   if (params.q) search.set('q', params.q);
   if (params.sort && params.sort !== 'saved') search.set('sort', params.sort);
+  if (params.limit) search.set('limit', String(params.limit));
   const query = search.toString();
   return readCatalog<SavedLibrary>(`/v1/me/saved${query ? `?${query}` : ''}`, token);
 }
@@ -175,28 +188,15 @@ export async function fetchForYou(
 }
 
 export async function fetchInterests(token?: string | null): Promise<string[] | null> {
-  try {
-    const response = await fetch(`${API_URL}/v1/me/interests`, { headers: apiHeaders(token) });
-    if (!response.ok) return null;
-    const body = (await response.json()) as { interests: string[] };
-    return body.interests;
-  } catch {
-    return null;
-  }
+  const answer = await apiGet('/v1/me/interests', token);
+  return answer.ok ? (answer.body as { interests: string[] }).interests : null;
 }
 
 export async function fetchPaper(id: string): Promise<PaperSummary | null> {
-  try {
-    // Encoded because canonical ids carry scheme separators and slashes as a matter of
-    // course - doi:10.1145/3576915 is a normal id, not an edge case.
-    const response = await fetch(`${API_URL}/v1/papers/${encodeURIComponent(id)}`, {
-      headers: apiHeaders(),
-    });
-    if (!response.ok) return null;
-    return (await response.json()) as PaperSummary;
-  } catch {
-    return null;
-  }
+  // Encoded because canonical ids carry scheme separators and slashes as a matter of
+  // course - doi:10.1145/3576915 is a normal id, not an edge case.
+  const answer = await apiGet(`/v1/papers/${encodeURIComponent(id)}`);
+  return answer.ok ? (answer.body as PaperSummary) : null;
 }
 
 // A paper's neighborhood: stored works it references, stored works citing it, and its
@@ -209,15 +209,8 @@ export interface RelatedPapers {
 }
 
 export async function fetchRelated(id: string): Promise<RelatedPapers | null> {
-  try {
-    const response = await fetch(`${API_URL}/v1/papers/${encodeURIComponent(id)}/related`, {
-      headers: apiHeaders(),
-    });
-    if (!response.ok) return null;
-    return (await response.json()) as RelatedPapers;
-  } catch {
-    return null;
-  }
+  const answer = await apiGet(`/v1/papers/${encodeURIComponent(id)}/related`);
+  return answer.ok ? (answer.body as RelatedPapers) : null;
 }
 
 // The trends payload: benchmark frontiers over time plus the recent notable releases.
@@ -272,14 +265,8 @@ export interface SourceInfo {
 }
 
 export async function fetchSources(): Promise<SourceInfo[] | null> {
-  try {
-    const response = await fetch(`${API_URL}/v1/sources`, { headers: apiHeaders() });
-    if (!response.ok) return null;
-    const body = (await response.json()) as { items: SourceInfo[] };
-    return body.items;
-  } catch {
-    return null;
-  }
+  const answer = await apiGet('/v1/sources');
+  return answer.ok ? (answer.body as { items: SourceInfo[] }).items : null;
 }
 
 // The deployment's own account of itself: freshness, recent runs, self-checks, schedule.
@@ -373,13 +360,9 @@ export interface SystemStatus {
 }
 
 export async function fetchSystemStatus(): Promise<SystemStatus | null> {
-  try {
-    const response = await fetch(`${API_URL}/v1/system/status`, { headers: apiHeaders() });
-    if (!response.ok) return null;
-    return (await response.json()) as SystemStatus;
-  } catch {
-    return null;
-  }
+  // Not cached: this is the page that answers "is it fresh right now".
+  const answer = await apiGet('/v1/system/status', null, { cacheable: false });
+  return answer.ok ? (answer.body as SystemStatus) : null;
 }
 
 // The signed-in account and whether it still owes a terms acceptance. The server decides
@@ -396,13 +379,10 @@ export interface Account {
 }
 
 export async function fetchAccount(token?: string | null): Promise<Account | null> {
-  try {
-    const response = await fetch(`${API_URL}/v1/me`, { headers: apiHeaders(token) });
-    if (!response.ok) return null;
-    return (await response.json()) as Account;
-  } catch {
-    return null;
-  }
+  // Never rejects: the middleware starts this before the page renders and nothing awaits
+  // it until the layout does, so a rejection here would be an unhandled one.
+  const answer = await apiGet('/v1/me', token);
+  return answer.ok ? (answer.body as Account) : null;
 }
 
 export function formatDate(iso: string): string {
@@ -520,17 +500,126 @@ export function catalogMessage(failure: CatalogFailure, what: string): string {
 // timeout turns that into the same degraded-page path a connection failure already takes.
 const CATALOG_TIMEOUT_MS = 10_000;
 
-async function readCatalog<T>(path: string, token?: string | null): Promise<CatalogResult<T>> {
+// --- The one path every API read takes ---
+//
+// Three things happen here and nowhere else: the call is timed into the request's
+// Server-Timing scope, it is bounded by the timeout above, and - for reads that carry no
+// account token - its answer may come from a short in-process cache.
+//
+// The cache exists because the public catalogue (topics, digests, models, benchmarks, a
+// paper and its neighborhood) is the same for everyone and changes a few times a day, while
+// a signed-in reader's pages are never held by the CDN. Without it every navigation, and
+// every hover-prefetch before it, asked the API the same questions again. Rules:
+// - Only tokenless reads. A call that carries a token is somebody's own data and always
+//   goes to the network; a caller can also opt a tokenless read out (cacheable: false).
+// - Never anything under /v1/me, token or not. With sign-in off the API answers those for
+//   the built-in local user without a token, and a held copy there would show a save or a
+//   rename half a minute late.
+// - Only successful answers. A failure is retried by the next render, not remembered.
+// - Callers get their own copy, so a page that sorts or trims its data cannot edit what
+//   the next request reads.
+// - Concurrent identical reads share one request: a prefetch and the click behind it, or
+//   two components on one page asking for the same thing.
+// CATALOG_CACHE_TTL_MS sets the lifetime (default 30 seconds); 0 turns the cache off.
+
+interface ApiAnswer {
+  ok: boolean;
+  /** The HTTP status, or null when the request never reached the API at all. */
+  status: number | null;
+  /** The parsed body of a successful answer; null otherwise. */
+  body: unknown;
+}
+
+interface ApiOptions {
+  cacheable?: boolean;
+}
+
+const CATALOG_CACHE_MAX = 200;
+const catalogCache = new Map<string, { expires: number; answer: ApiAnswer }>();
+const inFlight = new Map<string, Promise<ApiAnswer>>();
+
+function catalogCacheTtl(): number {
+  const raw = Number(process.env.CATALOG_CACHE_TTL_MS ?? '30000');
+  return Number.isFinite(raw) && raw > 0 ? raw : 0;
+}
+
+function isAccountPath(path: string): boolean {
+  return path === '/v1/me' || path.startsWith('/v1/me/') || path.startsWith('/v1/me?');
+}
+
+/** Forget every cached answer. For tests, which reuse paths across cases. */
+export function clearCatalogCache(): void {
+  catalogCache.clear();
+  inFlight.clear();
+}
+
+async function requestApi(path: string, token?: string | null): Promise<ApiAnswer> {
   try {
     const response = await fetch(`${API_URL}${path}`, {
       headers: apiHeaders(token),
       signal: AbortSignal.timeout(CATALOG_TIMEOUT_MS),
     });
-    if (!response.ok) return { ok: false, failure: { status: response.status } };
-    return { ok: true, data: (await response.json()) as T };
+    if (!response.ok) return { ok: false, status: response.status, body: null };
+    return { ok: true, status: response.status, body: await response.json() };
   } catch {
-    return { ok: false, failure: { status: null } };
+    return { ok: false, status: null, body: null };
   }
+}
+
+function remember(path: string, answer: ApiAnswer, ttl: number): void {
+  // Insertion order is age, so the first key is the oldest entry; dropping it when full
+  // keeps the map bounded without tracking use.
+  if (catalogCache.size >= CATALOG_CACHE_MAX && !catalogCache.has(path)) {
+    const oldest = catalogCache.keys().next().value;
+    if (oldest !== undefined) catalogCache.delete(oldest);
+  }
+  catalogCache.delete(path);
+  catalogCache.set(path, { expires: Date.now() + ttl, answer });
+}
+
+async function apiGet(
+  path: string,
+  token?: string | null,
+  options: ApiOptions = {},
+): Promise<ApiAnswer> {
+  const startedAt = performance.now();
+  const live = Boolean(token) || options.cacheable === false || isAccountPath(path);
+  const ttl = live ? 0 : catalogCacheTtl();
+  if (ttl === 0) {
+    const answer = await requestApi(path, token);
+    recordApiCall(path, startedAt);
+    return answer;
+  }
+
+  const hit = catalogCache.get(path);
+  if (hit && hit.expires > Date.now()) {
+    recordApiCall(path, startedAt, true);
+    return { ...hit.answer, body: structuredClone(hit.answer.body) };
+  }
+
+  let pending = inFlight.get(path);
+  if (!pending) {
+    pending = requestApi(path).then((answer) => {
+      inFlight.delete(path);
+      if (answer.ok) remember(path, answer, ttl);
+      return answer;
+    });
+    inFlight.set(path, pending);
+  }
+  const answer = await pending;
+  recordApiCall(path, startedAt);
+  return { ...answer, body: structuredClone(answer.body) };
+}
+
+async function readCatalog<T>(
+  path: string,
+  token?: string | null,
+  options: ApiOptions = {},
+): Promise<CatalogResult<T>> {
+  const answer = await apiGet(path, token, options);
+  return answer.ok
+    ? { ok: true, data: answer.body as T }
+    : { ok: false, failure: { status: answer.status } };
 }
 
 export async function fetchModels(
@@ -628,14 +717,8 @@ export async function fetchHeadlineBenchmarks(): Promise<CatalogResult<HeadlineB
  * unreachable. A link is one click and no surprises.
  */
 export async function fetchSavedFilters(token?: string | null): Promise<string | null> {
-  try {
-    const response = await fetch(`${API_URL}/v1/me/filters`, { headers: apiHeaders(token) });
-    if (!response.ok) return null;
-    const body = (await response.json()) as { query_string: string | null };
-    return body.query_string || null;
-  } catch {
-    return null;
-  }
+  const answer = await apiGet('/v1/me/filters', token);
+  return answer.ok ? (answer.body as { query_string: string | null }).query_string || null : null;
 }
 
 export interface DigestSummary {
