@@ -2,8 +2,14 @@
 // theme-script.js owns the first application (and deliberately duplicates the whitelists so
 // its CSP hash covers everything it does); this module is what the settings UI calls to
 // change things afterwards, and what the feed's server render uses to read its defaults
-// cookie. Appearance lives in localStorage because only the browser needs it; the feed
-// defaults live in a cookie because the server applies them before the page exists.
+// cookie. Appearance and layout live in localStorage so the pre-paint script can apply them
+// before the first frame; a signed-in account also keeps a copy (lib/prefs-sync.ts) so a
+// second device opens the same way. The feed defaults live in a cookie because the server
+// applies them before the page exists.
+//
+// The stored envelope is versioned. Version 2 added the layout keys and the `at` stamp;
+// a version 1 envelope is read as it is and rewritten as version 2 on the next change -
+// an upgrade never drops what the reader chose.
 
 import { prefersReducedMotion } from './motion';
 
@@ -12,62 +18,118 @@ export type FontSize = 'small' | 'large';
 export type Density = 'compact';
 export type Motion = 'reduced';
 export type ThemeChoice = 'light' | 'dark' | 'system';
+// Layout. As with appearance, each key names only the departures from the default: no
+// `view` is the list, no `width` is the wide page, no `rail` is the open rail.
+export type View = 'cards' | 'table';
+export type Width = 'focused';
+export type Rail = 'collapsed';
+export type Split = 'on';
 
 export interface Prefs {
   accent?: Accent;
   fontSize?: FontSize;
   density?: Density;
   motion?: Motion;
+  view?: View;
+  width?: Width;
+  rail?: Rail;
+  split?: Split;
 }
 
 export const ACCENTS: readonly Accent[] = ['forest', 'ocean', 'plum'];
 export const FONT_SIZES: readonly FontSize[] = ['small', 'large'];
 export const DENSITIES: readonly Density[] = ['compact'];
 export const MOTIONS: readonly Motion[] = ['reduced'];
+export const VIEWS: readonly View[] = ['cards', 'table'];
+export const WIDTHS: readonly Width[] = ['focused'];
+export const RAILS: readonly Rail[] = ['collapsed'];
+export const SPLITS: readonly Split[] = ['on'];
 
-const PREFS_KEY = 'rs-prefs';
+// One row per preference: the envelope key, the values it may hold, and the html data
+// attribute the stylesheets key on. theme-script.js carries the same table by hand, and
+// theme-twin.test.ts fails when the two disagree.
+const FIELDS: readonly { key: keyof Prefs; allowed: readonly string[]; attr: string }[] = [
+  { key: 'accent', allowed: ACCENTS, attr: 'accent' },
+  { key: 'fontSize', allowed: FONT_SIZES, attr: 'fontsize' },
+  { key: 'density', allowed: DENSITIES, attr: 'density' },
+  { key: 'motion', allowed: MOTIONS, attr: 'motion' },
+  { key: 'view', allowed: VIEWS, attr: 'view' },
+  { key: 'width', allowed: WIDTHS, attr: 'width' },
+  { key: 'rail', allowed: RAILS, attr: 'rail' },
+  { key: 'split', allowed: SPLITS, attr: 'split' },
+];
+
+export const PREFS_KEY = 'rs-prefs';
 const THEME_KEY = 'rs-theme';
-const VERSION = 1;
+export const PREFS_VERSION = 2;
+/** Dispatched on document after every change; detail is the stored envelope. */
+export const PREFS_EVENT = 'rs:prefschange';
+
+/** What is stored, and what a signed-in account keeps a copy of. */
+export type PrefsEnvelope = Prefs & { v: typeof PREFS_VERSION; at: number };
 
 function pick<T extends string>(value: unknown, allowed: readonly T[]): T | undefined {
   return allowed.includes(value as T) ? (value as T) : undefined;
 }
 
+/**
+ * Read an envelope of either version into preferences and its stamp, dropping anything
+ * unrecognized rather than trusting it. Null when the value is not an envelope at all.
+ * A version 1 envelope has no stamp and reads as made at time zero: older than anything.
+ */
+export function parseEnvelope(raw: unknown): { prefs: Prefs; at: number } | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const env = raw as Record<string, unknown>;
+  if (env.v !== 1 && env.v !== PREFS_VERSION) return null;
+  const prefs: Record<string, string> = {};
+  for (const field of FIELDS) {
+    const value = pick(env[field.key], field.allowed);
+    if (value) prefs[field.key] = value;
+  }
+  const at = typeof env.at === 'number' && Number.isFinite(env.at) && env.at > 0 ? env.at : 0;
+  return { prefs: prefs as Prefs, at };
+}
+
+function readStored(): { prefs: Prefs; at: number } {
+  if (typeof localStorage === 'undefined') return { prefs: {}, at: 0 };
+  try {
+    const parsed = parseEnvelope(JSON.parse(localStorage.getItem(PREFS_KEY) ?? 'null'));
+    return parsed ?? { prefs: {}, at: 0 };
+  } catch {
+    return { prefs: {}, at: 0 };
+  }
+}
+
 /** The stored preferences, with anything unrecognized dropped rather than trusted. */
 export function readPrefs(): Prefs {
-  if (typeof localStorage === 'undefined') return {};
-  let raw: unknown;
-  try {
-    raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? 'null');
-  } catch {
-    return {};
-  }
-  if (typeof raw !== 'object' || raw === null) return {};
-  const env = raw as Record<string, unknown>;
-  if (env.v !== VERSION) return {};
-  const prefs: Prefs = {};
-  const accent = pick(env.accent, ACCENTS);
-  const fontSize = pick(env.fontSize, FONT_SIZES);
-  const density = pick(env.density, DENSITIES);
-  const motion = pick(env.motion, MOTIONS);
-  if (accent) prefs.accent = accent;
-  if (fontSize) prefs.fontSize = fontSize;
-  if (density) prefs.density = density;
-  if (motion) prefs.motion = motion;
-  return prefs;
+  return readStored().prefs;
+}
+
+/** The stored envelope as a signed-in account would keep it: current version, clean keys. */
+export function readEnvelope(): PrefsEnvelope {
+  const { prefs, at } = readStored();
+  return { v: PREFS_VERSION, ...prefs, at };
+}
+
+/**
+ * The value for <html data-account-prefs> on a signed-in page: the account's stored copy,
+ * cleaned, as the JSON the pre-paint script reads. An account that has never synced gets a
+ * stamp of zero - older than anything - so the attribute still says "this page syncs".
+ */
+export function accountPrefsAttribute(stored: unknown): string {
+  const parsed = parseEnvelope(stored) ?? { prefs: {}, at: 0 };
+  const envelope: PrefsEnvelope = { v: PREFS_VERSION, ...parsed.prefs, at: parsed.at };
+  return JSON.stringify(envelope);
 }
 
 /** Set the html data attributes the stylesheets key on; absent value = attribute removed. */
 export function applyPrefAttributes(prefs: Prefs): void {
   const root = document.documentElement;
-  const set = (name: string, value: string | undefined) => {
-    if (value) root.setAttribute(`data-${name}`, value);
-    else root.removeAttribute(`data-${name}`);
-  };
-  set('accent', prefs.accent);
-  set('fontsize', prefs.fontSize);
-  set('density', prefs.density);
-  set('motion', prefs.motion);
+  for (const field of FIELDS) {
+    const value = prefs[field.key];
+    if (value) root.setAttribute(`data-${field.attr}`, value);
+    else root.removeAttribute(`data-${field.attr}`);
+  }
 }
 
 /**
@@ -76,20 +138,23 @@ export function applyPrefAttributes(prefs: Prefs): void {
  */
 export function updatePrefs(changes: { [K in keyof Prefs]?: Prefs[K] | null }): Prefs {
   const prefs = readPrefs();
-  for (const key of ['accent', 'fontSize', 'density', 'motion'] as const) {
+  for (const { key } of FIELDS) {
     if (!(key in changes)) continue;
     const value = changes[key];
     if (value === null) delete prefs[key];
     else if (value !== undefined) (prefs as Record<string, string>)[key] = value;
   }
+  // Written even when every choice is back at its default: the stamp is what tells an
+  // account's older copy that the reset is the newer decision.
+  const envelope: PrefsEnvelope = { v: PREFS_VERSION, ...prefs, at: Date.now() };
   try {
-    if (Object.keys(prefs).length === 0) localStorage.removeItem(PREFS_KEY);
-    else localStorage.setItem(PREFS_KEY, JSON.stringify({ v: VERSION, ...prefs }));
+    localStorage.setItem(PREFS_KEY, JSON.stringify(envelope));
   } catch {
     // Quota or private mode: the choice still applies to this page, it just will not
     // survive a reload.
   }
   applyPrefAttributes(prefs);
+  document.dispatchEvent(new CustomEvent(PREFS_EVENT, { detail: envelope }));
   return prefs;
 }
 
