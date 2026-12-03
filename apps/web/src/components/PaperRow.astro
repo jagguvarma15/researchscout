@@ -21,6 +21,11 @@ import 'katex/dist/katex.min.css';
 //   switch - the universal .01ms guard cannot still a scroll-driven animation.
 // - The .going rules are the dismiss collapse Telemetry sequences; the reveal goes off by
 //   name while a row is leaving or its fill would beat the collapse transition.
+// - The cards and table views at the end of the stylesheet are CSS over this same markup,
+//   switched by html[data-view] inside a list that opts in with data-views. The table
+//   places cells by class (.title, .authors, .badge-primary, .cites, .sig, the save
+//   button, .dismiss), so each of those must stay one element that is a child of
+//   .row-head, .meta or .tags.
 import { Icon } from 'astro-icon/components';
 
 import SaveButton from './SaveButton.astro';
@@ -95,13 +100,15 @@ const keywords = (paper.keywords ?? []).slice(0, 3);
     {saved !== undefined && <SaveButton paperId={paper.id} saved={saved} />}
   </div>
   <p class="meta">
-    {
-      paper.authors
-        .slice(0, 3)
-        .map((author) => author.name)
-        .join(', ')
-    }
-    {paper.authors.length > 3 && ' et al.'}
+    <span class="authors">
+      {
+        paper.authors
+          .slice(0, 3)
+          .map((author) => author.name)
+          .join(', ')
+      }
+      {paper.authors.length > 3 && ' et al.'}
+    </span>
     {
       note && (
         <span class="note" title={note}>
@@ -113,8 +120,9 @@ const keywords = (paper.keywords ?? []).slice(0, 3);
     {
       paper.citation_count > 0 && (
         <span class="cites">
-          {' · '}
-          {paper.citation_count} citation{paper.citation_count === 1 ? '' : 's'}
+          <span class="sep">{' · '}</span>
+          {paper.citation_count}
+          <span class="unit"> citation{paper.citation_count === 1 ? '' : 's'}</span>
         </span>
       )
     }
@@ -421,6 +429,184 @@ const keywords = (paper.keywords ?? []).slice(0, 3);
        plays, and a phone has no slack to absorb it. */
     .row.going {
       transform: translateX(0.75rem);
+    }
+  }
+
+  /* View modes -------------------------------------------------------------------------
+     Cards and table are this same markup re-arranged, chosen by the reader
+     (html[data-view], set before first paint by the pre-paint script) and applied only
+     inside a list that opts in with data-views - the feed, search and For You. Lists whose
+     rows carry their own controls (the reading list) or sit inside another page's flow
+     (a digest's coda) stay lists. :global because the attribute is on <html> and the list
+     element belongs to the page, both outside this component's scope. */
+
+  /* Cards: a grid of surfaces. The floor is min(100%, 19rem) so a phone gets one column
+     instead of a 19rem card overflowing it. */
+  :global(html[data-view='cards'] ul[data-views]) {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+    gap: 0.9rem;
+    padding-top: 0.75rem;
+  }
+  :global(html[data-view='cards'] ul[data-views]) .row {
+    display: flex;
+    flex-direction: column;
+    /* A grid item's automatic minimum is its content's width; a nowrap chip would
+       otherwise push the card past its column. */
+    min-width: 0;
+    margin: 0;
+    padding: 1rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+    transition: border-color var(--dur-fast) var(--ease-out);
+  }
+  :global(html[data-view='cards'] ul[data-views]) .row:hover {
+    background: var(--surface);
+    border-color: var(--line-strong);
+  }
+  :global(html[data-view='cards'] ul[data-views]) .row::after {
+    display: none;
+  }
+  :global(html[data-view='cards'] ul[data-views]) .title {
+    font-size: 1.02rem;
+  }
+  /* The abstract moves up under the byline and gets room; the chips become the card's
+     footer, pinned to the bottom so a row of cards lines its footers up. */
+  :global(html[data-view='cards'] ul[data-views]) .abstract {
+    order: 1;
+    max-width: none;
+    margin-top: 0.5rem;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+  }
+  :global(html[data-view='cards'] ul[data-views]) .tags {
+    order: 2;
+    margin-top: auto;
+    padding-top: 0.75rem;
+  }
+  :global(html[data-view='cards'][data-density='compact'] ul[data-views]) .row {
+    padding: 0.75rem;
+  }
+  :global(html[data-view='cards'][data-density='compact'] ul[data-views]) .abstract {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  /* Table: one line per paper. Each row is its own grid with the same named columns, so
+     rows in different day groups line up with each other and with the column header
+     (PaperTableHead.astro, which reads the same custom properties). The wrappers dissolve
+     with display: contents and every cell is placed by name on row 1, so a paper with no
+     citations or no score leaves its cell empty instead of shifting the ones after it.
+     Below 48rem there is no room for six columns and the table simply stays a list. */
+  @media (min-width: 48rem) {
+    :global(html[data-view='table'] ul[data-views]) {
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+      background: var(--surface);
+      overflow: hidden;
+    }
+    :global(html[data-view='table'] ul[data-views]) .row {
+      display: grid;
+      /* The signal and dismiss columns exist only on pages that have them: the page's
+         <main> sets the two properties below when any row carries one, and an unset
+         property contributes nothing to the template. */
+      grid-template-columns:
+        [title] minmax(0, 1fr) [authors] 12rem [field] 4.75rem [cites] 3.25rem
+        var(--table-sig-col,) [save] 2rem var(--table-dismiss-col,);
+      column-gap: 0.75rem;
+      align-items: center;
+      margin: 0;
+      padding: 0.3rem 0.9rem;
+      border-radius: 0;
+      /* The scroll reveal is for rows that arrive one by one; forty one-line rows
+         rippling in is noise. */
+      animation: none;
+    }
+    :global(html[data-view='table'] ul[data-views]) .row::after {
+      left: 0;
+      right: 0;
+    }
+    :global(html[data-view='table'] ul[data-views]) .row-head,
+    :global(html[data-view='table'] ul[data-views]) .meta,
+    :global(html[data-view='table'] ul[data-views]) .tags {
+      display: contents;
+    }
+    :global(html[data-view='table'] ul[data-views]) .title,
+    :global(html[data-view='table'] ul[data-views]) .authors {
+      grid-row: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    :global(html[data-view='table'] ul[data-views]) .title {
+      grid-column: title;
+      font-size: var(--text-sm);
+      font-weight: var(--weight-medium);
+      letter-spacing: 0;
+    }
+    :global(html[data-view='table'] ul[data-views]) .authors {
+      grid-column: authors;
+      color: var(--muted);
+      font-size: 0.8125rem;
+    }
+    :global(html[data-view='table'] ul[data-views]) .cites {
+      grid-column: cites;
+      grid-row: 1;
+      color: var(--muted);
+      font-size: var(--text-sm);
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+    }
+    /* The dot and the word are for the sentence the list view writes; the column header
+       says "Cites" here. Clipped rather than removed so a screen reader still hears
+       "14 citations". */
+    :global(html[data-view='table'] ul[data-views]) .cites .sep {
+      display: none;
+    }
+    :global(html[data-view='table'] ul[data-views]) .cites .unit {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    /* Everything in the chip strip is hidden except the three cells the table has a
+       column for; the selectors that bring those back are more specific than this one. */
+    :global(html[data-view='table'] ul[data-views]) .tags > :global(*),
+    :global(html[data-view='table'] ul[data-views]) .note,
+    :global(html[data-view='table'] ul[data-views]) .abstract {
+      display: none;
+    }
+    :global(html[data-view='table'] ul[data-views]) .tags > .badge-primary {
+      display: inline-block;
+      grid-column: field;
+      grid-row: 1;
+      justify-self: start;
+    }
+    :global(html[data-view='table'] ul[data-views]) .tags > :global(.sig) {
+      display: inline-flex;
+      grid-column: sig;
+      grid-row: 1;
+    }
+    :global(html[data-view='table'] ul[data-views]) .tags > .dismiss {
+      display: inline-block;
+      grid-column: dismiss;
+      grid-row: 1;
+      justify-self: end;
+    }
+    :global(html[data-view='table'] ul[data-views]) .row-head > :global(.save-wrap) {
+      grid-column: save;
+      grid-row: 1;
+    }
+    :global(html[data-view='table'] main:has(ul[data-views] .sig)) {
+      --table-sig-col: [sig] 5.75rem;
+    }
+    :global(html[data-view='table'] main:has(ul[data-views] [data-dismiss])) {
+      --table-dismiss-col: [dismiss] 3.6rem;
     }
   }
 </style>
