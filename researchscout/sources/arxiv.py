@@ -19,7 +19,13 @@ import feedparser
 import httpx
 
 from researchscout.config import get_settings
-from researchscout.schema import Author, Paper, canonical_id, normalize_arxiv_id
+from researchscout.schema import (
+    Author,
+    Paper,
+    arxiv_version,
+    canonical_id,
+    normalize_arxiv_id,
+)
 from researchscout.sources.base import (
     HealthStatus,
     RawItem,
@@ -313,6 +319,7 @@ def _normalize_payload(payload: dict[str, Any]) -> Paper:
         comment=payload.get("comment"),
         published_at=published,
         updated_at=_parse_dt(payload.get("updated")),
+        version=arxiv_version(raw_id),
         source="arxiv",
         url=payload.get("id"),
         pdf_url=_pdf_url(payload.get("links", [])),
