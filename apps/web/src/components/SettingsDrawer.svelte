@@ -32,6 +32,7 @@
     type Motion,
     type Prefs,
     type Rail,
+    type Split,
     type ThemeChoice,
     type View,
     type Width,
@@ -140,6 +141,12 @@
   function setRail(value: Rail | null) {
     withViewTransition(() => {
       prefs = updatePrefs({ rail: value });
+    });
+  }
+
+  function setSplit(value: Split | null) {
+    withViewTransition(() => {
+      prefs = updatePrefs({ split: value });
     });
   }
 
@@ -294,9 +301,17 @@
               <button class:on={prefs.rail === 'collapsed'} aria-pressed={prefs.rail === 'collapsed'} style={seg(prefs.rail === 'collapsed', 'rail')} onclick={() => setRail('collapsed')}>Icons</button>
             </div>
           </div>
+          <div class="pair">
+            <span class="sublabel">Preview pane</span>
+            <div class="segmented" role="group" aria-label="Preview pane">
+              <button class:on={!prefs.split} aria-pressed={!prefs.split} style={seg(!prefs.split, 'split')} onclick={() => setSplit(null)}>Off</button>
+              <button class:on={prefs.split === 'on'} aria-pressed={prefs.split === 'on'} style={seg(prefs.split === 'on', 'split')} onclick={() => setSplit('on')}>On</button>
+            </div>
+          </div>
           <p class="hint">
-            The feed view applies to the feed, search and For You. The table needs a wide
-            window and shows as the list on a narrow one.
+            The feed view and the preview pane apply to the feed, search and For You. The
+            table needs a wide window and the preview pane a wider one; on a narrow window
+            both show as the plain list.
           </p>
           {#if synced}
             <p class="sync">
