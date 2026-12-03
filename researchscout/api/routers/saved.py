@@ -109,9 +109,14 @@ def my_saved(
     tag: Annotated[str | None, Query(max_length=40)] = None,
     q: Annotated[str | None, Query(max_length=200)] = None,
     sort: Annotated[Literal["saved", "published", "title"], Query()] = "saved",
+    limit: Annotated[int | None, Query(ge=1, le=200)] = None,
 ) -> SavedList:
-    """The caller's reading list with its library fields, filtered and ordered."""
-    entries = list_saved(session, user.sub, status=status, tag=tag, query=q, sort=sort)
+    """The caller's reading list with its library fields, filtered and ordered.
+
+    ``limit`` trims to the first rows of the chosen order; ``tags`` is always the reader's
+    whole vocabulary, so a trimmed page still draws every chip.
+    """
+    entries = list_saved(session, user.sub, status=status, tag=tag, query=q, sort=sort, limit=limit)
     items = []
     for entry in entries:
         item = SavedPaperItem.from_paper(entry.paper)
