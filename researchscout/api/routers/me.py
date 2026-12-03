@@ -43,6 +43,7 @@ def _me(user: User, session: Session) -> MeResponse:
         email=row.email if row else None,
         display_name=row.display_name if row else None,
         avatar=row.avatar if row else None,
+        prefs=row.prefs if row else None,
         terms_required=required,
         terms_accepted_version=accepted,
         terms_accepted=accepted == required,
@@ -64,7 +65,8 @@ def update_account(
     user: Annotated[User, Depends(require_user)],
     session: Annotated[Session, Depends(get_session)],
 ) -> MeResponse:
-    """Change the display name or the avatar; absent fields stay as they are.
+    """Change the display name, the avatar or the synced preferences; absent fields stay
+    as they are.
 
     Email comes from the identity provider and is read-only here.
     """
@@ -76,6 +78,15 @@ def update_account(
         row.display_name = body.display_name.strip()
     if body.avatar is not None:
         row.avatar = body.avatar or None
+    if "prefs" in body.model_fields_set:
+        if body.prefs is None:
+            row.prefs = None
+        else:
+            # Two devices can send out of order; the envelope made last is the one to keep,
+            # whichever request arrives last.
+            held = row.prefs.get("at", 0) if isinstance(row.prefs, dict) else 0
+            if not isinstance(held, int) or body.prefs.at > held:
+                row.prefs = body.prefs.stored()
     session.flush()
     return _me(user, session)
 
