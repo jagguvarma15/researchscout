@@ -1,9 +1,11 @@
 ---
+import 'katex/dist/katex.min.css';
+
 import { Icon } from 'astro-icon/components';
 import EmptyState from '../../components/EmptyState.astro';
 import PageIntro from '../../components/PageIntro.astro';
 import PaperRow from '../../components/PaperRow.astro';
-import SaveButton from '../../components/SaveButton.svelte';
+import SaveButton from '../../components/SaveButton.astro';
 import SignalMark from '../../components/SignalMark.astro';
 import Telemetry from '../../components/Telemetry.svelte';
 import Base from '../../layouts/Base.astro';
@@ -63,7 +65,7 @@ if (digest !== null && kind === 'weekly' && Astro.locals.user !== null) {
 const forYouMax = Math.max(...forYou.map((paper) => paper.score ?? 0), 0) || 1;
 ---
 
-<Base title={digest?.title ?? 'Not found'}>
+<Base title={digest?.title ?? 'Not found'} serif>
   {
     missing ? (
       <Fragment>
@@ -117,7 +119,6 @@ const forYouMax = Math.max(...forYou.map((paper) => paper.score ?? 0), 0) || 1;
                         set:html={renderMathHTML(item.title)}
                       />
                       <SaveButton
-                        client:visible
                         paperId={item.paper_id}
                         saved={savedIds.has(item.paper_id)}
                       />
