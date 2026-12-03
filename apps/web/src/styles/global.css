@@ -72,6 +72,9 @@
      progress bar over everything. Values are exactly the ones each component documented
      individually; the comment at each consumer still explains what it must outrank. */
   --z-sticky: 1;
+  /* A popover that opens out of in-flow furniture (the saved views menu): over the sticky
+     day headings it drops across, under everything that floats over the page. */
+  --z-popover: 3;
   --z-omnibox: 5;
   --z-rail-anchor: 10;
   --z-rail: 12;
