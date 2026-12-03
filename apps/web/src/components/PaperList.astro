@@ -4,6 +4,7 @@
 // affordance, and render every paper through PaperRow. The feed and the reading list both
 // render this; flat lists (For You, a topic's papers) use PaperRow directly.
 import PaperRow from './PaperRow.astro';
+import PaperTableHead from './PaperTableHead.astro';
 import { formatDate, type PaperSummary } from '../lib/api';
 
 interface Props {
@@ -15,6 +16,9 @@ interface Props {
   dismissible?: boolean;
   morph?: boolean;
   density?: 'full' | 'compact';
+  /* Let the reader's cards / table choice re-arrange this list. Off for a list whose rows
+     carry their own controls, which the table has no column for. */
+  views?: boolean;
 }
 
 const {
@@ -24,6 +28,7 @@ const {
   dismissible = false,
   morph = true,
   density = 'full',
+  views = false,
 } = Astro.props;
 
 // Retrieval scores are small absolute numbers; every meter in this list reads against the
@@ -52,6 +57,7 @@ function formatDayHeading(iso: string): string {
 }
 ---
 
+{views && papers.length > 0 && <PaperTableHead />}
 {
   groups.map((group) => (
     <section class:list={['day', { compact: density === 'compact' }]}>
@@ -61,7 +67,7 @@ function formatDayHeading(iso: string): string {
           {' · '}{group.papers.length} paper{group.papers.length === 1 ? '' : 's'}
         </span>
       </h2>
-      <ul class="feed">
+      <ul class="feed" data-views={views ? '' : undefined}>
         {group.papers.map((paper) => (
           <PaperRow
             paper={paper}
