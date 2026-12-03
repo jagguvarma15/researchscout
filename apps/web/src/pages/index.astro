@@ -40,6 +40,8 @@ const month = params.get('month') ?? '';
 const author = params.get('author') ?? '';
 const venue = params.get('venue') ?? '';
 const minCitations = params.get('min_citations') ?? '';
+// Any other value reads as off, so a hand-edited ?revised=no does what it says.
+const revised = params.get('revised') === '1';
 const sortParam = params.get('sort') ?? '';
 const category = params.getAll('category');
 const subject = params.getAll('subject');
@@ -59,7 +61,7 @@ const DEFAULT_DAYS = '7';
 // suppresses the merge. Nothing redirects, so every state stays reachable (same stance as
 // the saved-filters offer further down). The 'all' window is internal only: the API takes
 // numeric days or none, so it becomes "no window" here and is never sent or linked.
-const FILTER_PARAMS = ['q', 'days', 'year', 'month', 'author', 'venue', 'min_citations', 'sort', 'category', 'subject', 'topic', 'keyword'];
+const FILTER_PARAMS = ['q', 'days', 'year', 'month', 'author', 'venue', 'min_citations', 'revised', 'sort', 'category', 'subject', 'topic', 'keyword'];
 const defaults = FILTER_PARAMS.some((name) => params.has(name))
   ? null
   : parseFeedDefaults(Astro.cookies.get(FEED_DEFAULTS_COOKIE)?.value);
@@ -133,6 +135,7 @@ if (minCitations) {
     href: withoutParams([['min_citations']]),
   });
 }
+if (revised) chips.push({ label: 'Revised', href: withoutParams([['revised']]) });
 if (sort && sort !== 'newest') {
   chips.push({
     label: sort === 'citations' ? 'Most cited' : 'Most active',
@@ -155,6 +158,7 @@ function describeSaved(query: string): string {
   if (days) parts.push(`last ${days} days`);
   if (saved.get('year')) parts.push(saved.get('year') as string);
   if (saved.get('author')) parts.push(`author: ${saved.get('author')}`);
+  if (saved.get('revised') === '1') parts.push('revised');
   return parts.slice(0, 4).join(', ') || 'your filters';
 }
 
@@ -175,6 +179,7 @@ const [result, savedIdResult, previewResult, savedFilters] = await Promise.all([
       author,
       venue,
       minCitations,
+      revised,
       sort,
       category,
       subject,
@@ -373,6 +378,7 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
       month,
       sort: sortParam,
       minCitations,
+      revised,
       author,
       venue,
     }}
