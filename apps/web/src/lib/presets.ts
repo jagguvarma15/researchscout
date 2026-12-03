@@ -32,7 +32,7 @@ export const PRESETS: readonly Preset[] = [
   {
     id: 'dense',
     name: 'Dense',
-    blurb: 'A table and an icon rail',
+    blurb: 'A table, an icon rail and a preview',
     layout: { view: 'table', rail: 'collapsed', split: 'on' },
   },
   {
