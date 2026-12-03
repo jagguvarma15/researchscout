@@ -4,6 +4,7 @@
 // quietly degraded page rather than a 500 when the API is down.
 
 import { recordApiCall } from './server-timing';
+import type { PaperVersions } from './versions';
 
 export interface Author {
   name: string;
@@ -21,6 +22,11 @@ export interface PaperSummary {
   comment: string | null;
   citation_count: number;
   published_at: string;
+  // The newest revision seen (arXiv's vN); null where it was never recorded. Optional
+  // because an API one release behind does not send either field.
+  version?: number | null;
+  // When the paper was last revised; null for one still at its first version.
+  revised_at?: string | null;
   source: string;
   url: string | null;
   pdf_url: string | null;
@@ -47,6 +53,8 @@ export interface FeedParams {
   /** Extracted keyword phrases; repeat to widen. */
   keyword?: string[];
   minCitations?: string;
+  /** Only papers revised since they were first submitted. */
+  revised?: boolean;
   sort?: string;
   /** 'asc' or 'desc'; omitted takes the column's natural direction. */
   direction?: string;
@@ -89,6 +97,7 @@ export async function fetchPapers(
   if (params.author) search.set('author', params.author);
   if (params.venue) search.set('venue', params.venue);
   if (params.minCitations) search.set('min_citations', params.minCitations);
+  if (params.revised) search.set('revised', 'true');
   if (params.sort && params.sort !== 'newest') search.set('sort', params.sort);
   for (const value of params.category ?? []) search.append('category', value);
   for (const value of params.subject ?? []) search.append('subject', value);
@@ -211,6 +220,13 @@ export interface RelatedPapers {
 export async function fetchRelated(id: string): Promise<RelatedPapers | null> {
   const answer = await apiGet(`/v1/papers/${encodeURIComponent(id)}/related`);
   return answer.ok ? (answer.body as RelatedPapers) : null;
+}
+
+// A paper's revision history, newest first: the versions that were fetched, plus the first.
+// The shapes live in lib/versions.ts beside the code that turns them into a timeline.
+export async function fetchVersions(id: string): Promise<PaperVersions | null> {
+  const answer = await apiGet(`/v1/papers/${encodeURIComponent(id)}/versions`);
+  return answer.ok ? (answer.body as PaperVersions) : null;
 }
 
 // The trends payload: benchmark frontiers over time plus the recent notable releases.
