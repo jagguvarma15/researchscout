@@ -1,0 +1,148 @@
+---
+// Bookmark toggle for the reading list. Plain markup: one delegated listener in
+// src/lib/save-controller.ts drives every button on the page, so a feed of twenty rows
+// ships twenty buttons instead of twenty hydrated components.
+//
+// State lives in aria-pressed, which the controller flips and the styles below read. Both
+// halves of the icon are always in the markup - the check stroke and the tint are shown by
+// the pressed state - so a toggle changes one attribute and nothing is re-rendered.
+
+interface Props {
+  paperId: string;
+  saved: boolean;
+}
+
+const { paperId, saved } = Astro.props;
+const label = saved ? 'Remove from reading list' : 'Save to reading list';
+---
+
+<span class="save-wrap">
+  <button
+    class="save"
+    type="button"
+    data-save={paperId}
+    aria-pressed={saved ? 'true' : 'false'}
+    aria-label={label}
+    title={label}
+  >
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path
+        class="mark"
+        d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"
+      ></path>
+      <path class="check" d="m9 10 2 2 4-4"></path>
+    </svg>
+  </button>
+  {/* Always present and empty: a live region has to exist before its text changes for the
+      change to be announced. The controller writes the failure here and clears it. */}
+  <span class="save-failed" role="status" data-save-status></span>
+</span>
+
+<style>
+  .save-wrap {
+    position: relative;
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+  /* Floated under the button rather than in flow, so a failure never reflows the row it
+     sits in. */
+  .save-failed {
+    position: absolute;
+    top: calc(100% + 0.25rem);
+    right: 0;
+    padding: 0.15rem 0.55rem;
+    border-radius: var(--radius-full);
+    background: var(--danger-soft);
+    color: var(--danger-ink);
+    font-size: 0.72rem;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .save-failed:empty {
+    display: none;
+  }
+  .save {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    flex-shrink: 0;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: none;
+    cursor: pointer;
+    color: var(--muted);
+    transition:
+      color var(--dur-fast) var(--ease-out),
+      background-color var(--dur-fast) var(--ease-out),
+      transform var(--dur-fast) var(--ease-out);
+  }
+  .save:hover:not(:disabled) {
+    background: var(--surface-2);
+    color: var(--ink);
+  }
+  .save:active:not(:disabled) {
+    transform: scale(0.92);
+  }
+  .save:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .save:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+  .save .check {
+    display: none;
+  }
+  .save[aria-pressed='true'] {
+    color: var(--accent);
+  }
+  .save[aria-pressed='true'] .check {
+    display: inline;
+  }
+  .save[aria-pressed='true'] .mark {
+    fill: currentColor;
+    fill-opacity: 0.18;
+  }
+  .save[aria-pressed='true']:hover:not(:disabled) {
+    background: var(--accent-soft);
+    color: var(--accent-hover);
+  }
+  /* A save just landed: the icon does one quick spring. The controller adds the class only
+     for the button that was pressed and drops it on animationend, so a page full of saved
+     bookmarks never pops on load. */
+  .save.pop svg {
+    animation: save-pop var(--dur-slow) var(--ease-out);
+  }
+  @keyframes save-pop {
+    45% {
+      transform: scale(1.18);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .save {
+      transition: none;
+    }
+    .save.pop svg {
+      animation: none;
+    }
+  }
+  :global(html[data-motion='reduced']) .save {
+    transition: none;
+  }
+  :global(html[data-motion='reduced']) .save.pop svg {
+    animation: none;
+  }
+</style>
