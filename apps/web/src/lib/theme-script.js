@@ -1,6 +1,7 @@
-// The one inline script on the site: it applies every appearance preference before first
-// paint - theme, accent, type size, density, motion - so there is no flash of the wrong
-// look, and it keeps two promises across client-router navigations: the preferences survive
+// The one inline script on the site: it applies every appearance and layout preference
+// before first paint - theme, accent, type size, density, motion, feed view, width, rail -
+// so there is no flash of the wrong look or a list that re-flows into a table, and it
+// keeps two promises across client-router navigations: the preferences survive
 // the swap, and a slow navigation shows a progress bar. It lives here as a string rather
 // than in the layout because the content policy has to carry its exact hash, and the only
 // way those two cannot drift is if the layout and the policy read the same value.
@@ -16,10 +17,25 @@ export const THEME_SCRIPT = `
       const readPrefs = () => {
         try {
           const raw = JSON.parse(localStorage.getItem('rs-prefs') || 'null');
-          return raw && raw.v === 1 ? raw : {};
+          // Version 1 carries the appearance keys only; it is read as it is, not dropped.
+          return raw && (raw.v === 1 || raw.v === 2) ? raw : {};
         } catch {
           return {};
         }
+      };
+      // A signed-in page carries the account's copy of the envelope on <html>. When that
+      // copy is newer than this browser's - a choice made on another device - it becomes
+      // this browser's before anything is applied, so the first paint is already right.
+      const adoptAccountPrefs = () => {
+        try {
+          const raw = document.documentElement.getAttribute('data-account-prefs');
+          if (!raw) return;
+          const remote = JSON.parse(raw);
+          if (!remote || remote.v !== 2 || typeof remote.at !== 'number') return;
+          const local = JSON.parse(localStorage.getItem('rs-prefs') || 'null');
+          const localAt = local && typeof local.at === 'number' ? local.at : 0;
+          if (remote.at > localAt) localStorage.setItem('rs-prefs', raw);
+        } catch {}
       };
       const pick = (value, allowed) => (allowed.indexOf(value) === -1 ? null : value);
       const applyPrefs = () => {
@@ -42,6 +58,7 @@ export const THEME_SCRIPT = `
         document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
           meta.setAttribute('content', chrome);
         });
+        adoptAccountPrefs();
         const prefs = readPrefs();
         const set = (name, value) => {
           if (value) root.setAttribute('data-' + name, value);
@@ -51,6 +68,10 @@ export const THEME_SCRIPT = `
         set('fontsize', pick(prefs.fontSize, ['small', 'large']));
         set('density', pick(prefs.density, ['compact']));
         set('motion', pick(prefs.motion, ['reduced']));
+        set('view', pick(prefs.view, ['cards', 'table']));
+        set('width', pick(prefs.width, ['focused']));
+        set('rail', pick(prefs.rail, ['collapsed']));
+        set('split', pick(prefs.split, ['on']));
       };
       applyPrefs();
       // The client router replaces every attribute on <html> and the head's metas during
