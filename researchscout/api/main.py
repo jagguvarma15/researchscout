@@ -28,6 +28,7 @@ from researchscout.api.routers import (
     system,
     topics,
     trends,
+    views,
     webimport,
 )
 from researchscout.api.service_auth import service_token_middleware
@@ -71,6 +72,7 @@ def create_app() -> FastAPI:
     app.include_router(profile.router, prefix="/v1")
     app.include_router(me.router, prefix="/v1")
     app.include_router(account.router, prefix="/v1")
+    app.include_router(views.router, prefix="/v1")
     app.include_router(events.router, prefix="/v1")
     app.include_router(stream.router, prefix="/v1")
     app.include_router(webimport.router, prefix="/v1")
