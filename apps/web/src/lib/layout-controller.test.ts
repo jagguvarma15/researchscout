@@ -1,0 +1,137 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { initLayoutController, syncLayoutControls } from './layout-controller';
+import { readPrefs, updatePrefs } from './prefs';
+
+// The same storage dodge prefs.test.ts documents: Node defines a throwing localStorage.
+let store: Map<string, string>;
+let wide = true;
+
+const SWITCH = `
+  <div role="group" aria-label="View">
+    <button type="button" data-set-view="list" aria-pressed="true">List</button>
+    <button type="button" data-set-view="cards" aria-pressed="false"><svg><path /></svg>Cards</button>
+    <button type="button" data-set-view="table" aria-pressed="false">Table</button>
+  </div>
+  <button type="button" data-toggle-rail aria-pressed="false">Collapse</button>
+  <input id="field" />
+`;
+
+function pressed(): Record<string, string | null> {
+  const state: Record<string, string | null> = {};
+  for (const button of document.querySelectorAll<HTMLElement>('[data-set-view]')) {
+    state[button.dataset.setView ?? ''] = button.getAttribute('aria-pressed');
+  }
+  return state;
+}
+
+function key(target: EventTarget, init: KeyboardEventInit) {
+  target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+}
+
+beforeAll(() => {
+  initLayoutController();
+});
+
+beforeEach(() => {
+  store = new Map();
+  wide = true;
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  });
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn().mockImplementation(() => ({ matches: wide }))
+  );
+  for (const name of ['data-view', 'data-rail', 'data-motion']) {
+    document.documentElement.removeAttribute(name);
+  }
+  document.body.innerHTML = SWITCH;
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('the view switch', () => {
+  it('sets the view, the html attribute and the pressed state', () => {
+    document.querySelector<HTMLElement>('[data-set-view="cards"]')?.click();
+    expect(document.documentElement.getAttribute('data-view')).toBe('cards');
+    expect(readPrefs().view).toBe('cards');
+    expect(pressed()).toEqual({ list: 'false', cards: 'true', table: 'false' });
+  });
+
+  it('takes a press on the icon inside a button', () => {
+    document.querySelector<SVGElement>('[data-set-view="cards"] path')?.dispatchEvent(
+      new MouseEvent('click', { bubbles: true })
+    );
+    expect(document.documentElement.getAttribute('data-view')).toBe('cards');
+  });
+
+  it('list clears the key rather than storing a default', () => {
+    updatePrefs({ view: 'table' });
+    document.querySelector<HTMLElement>('[data-set-view="list"]')?.click();
+    expect(document.documentElement.hasAttribute('data-view')).toBe(false);
+    expect('view' in readPrefs()).toBe(false);
+    expect(pressed()).toEqual({ list: 'true', cards: 'false', table: 'false' });
+  });
+
+  it('ignores a value it does not know', () => {
+    document.body.innerHTML = '<button data-set-view="mosaic"></button>';
+    document.querySelector<HTMLElement>('[data-set-view]')?.click();
+    expect(document.documentElement.hasAttribute('data-view')).toBe(false);
+  });
+
+  it('follows a change made elsewhere, such as a preset in the settings drawer', () => {
+    updatePrefs({ view: 'table' });
+    expect(pressed()).toEqual({ list: 'false', cards: 'false', table: 'true' });
+  });
+
+  it('presses the right button on markup that arrives with a navigation', () => {
+    document.documentElement.setAttribute('data-view', 'cards');
+    document.body.innerHTML = SWITCH;
+    document.dispatchEvent(new Event('astro:page-load'));
+    expect(pressed()).toEqual({ list: 'false', cards: 'true', table: 'false' });
+  });
+});
+
+describe('the rail toggle', () => {
+  const toggle = () => document.querySelector<HTMLElement>('[data-toggle-rail]') as HTMLElement;
+
+  it('collapses and expands, and names what the next press does', () => {
+    toggle().click();
+    expect(document.documentElement.getAttribute('data-rail')).toBe('collapsed');
+    expect(toggle().getAttribute('aria-pressed')).toBe('true');
+    expect(toggle().getAttribute('aria-label')).toBe('Expand the side rail');
+    toggle().click();
+    expect(document.documentElement.hasAttribute('data-rail')).toBe(false);
+    expect(toggle().getAttribute('aria-pressed')).toBe('false');
+    expect(toggle().getAttribute('aria-label')).toBe('Collapse the side rail');
+  });
+
+  it('answers the [ key on a wide screen', () => {
+    key(document.body, { key: '[' });
+    expect(document.documentElement.getAttribute('data-rail')).toBe('collapsed');
+  });
+
+  it('leaves [ alone while typing, with a modifier, or where the rail is a drawer', () => {
+    key(document.getElementById('field') as HTMLElement, { key: '[' });
+    key(document.body, { key: '[', metaKey: true });
+    key(document.body, { key: '[', ctrlKey: true });
+    wide = false;
+    key(document.body, { key: '[' });
+    expect(document.documentElement.hasAttribute('data-rail')).toBe(false);
+  });
+});
+
+describe('syncLayoutControls', () => {
+  it('reads the html attributes, which are what is painted', () => {
+    document.documentElement.setAttribute('data-view', 'table');
+    document.documentElement.setAttribute('data-rail', 'collapsed');
+    syncLayoutControls();
+    expect(pressed().table).toBe('true');
+    expect(document.querySelector('[data-toggle-rail]')?.getAttribute('aria-pressed')).toBe('true');
+  });
+});
