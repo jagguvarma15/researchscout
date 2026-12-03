@@ -5,7 +5,7 @@ import PageIntro from '../components/PageIntro.astro';
 import PaperRow from '../components/PaperRow.astro';
 import Telemetry from '../components/Telemetry.svelte';
 import Base from '../layouts/Base.astro';
-import { catalogMessage, fetchAccount, fetchForYou, fetchSavedIds } from '../lib/api';
+import { catalogMessage, fetchForYou, fetchSavedIds } from '../lib/api';
 import type { Account, ForYouFeed, PaperSummary } from '../lib/api';
 import { defaultWindow, lookbackWindows, parseWindow } from '../lib/windows';
 
@@ -26,7 +26,8 @@ if (user !== null) {
   const [feed, saved, acct] = await Promise.all([
     fetchForYou(token, { days: requested ?? defaultWindow(null) }),
     fetchSavedIds(token),
-    fetchAccount(token),
+    // Already in flight: the middleware starts the account read for every page.
+    Astro.locals.account,
   ]);
   result = feed;
   savedIds = new Set(saved.ok ? saved.data : []);
