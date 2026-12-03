@@ -1,4 +1,9 @@
 ---
+// KaTeX's stylesheet rides with the code that renders math rather than with the layout:
+// every file that calls renderMathHTML imports it, so pages with no math on them (models,
+// benchmarks, the profile) no longer download it.
+import 'katex/dist/katex.min.css';
+
 // The one paper row, moved verbatim from the feed - the feed's markup is the definition,
 // and every other list of papers renders this same component with page-specific trimmings:
 // a save button when the page knows saved state, a dismiss affordance on the feed only,
@@ -18,7 +23,7 @@
 //   name while a row is leaving or its fill would beat the collapse transition.
 import { Icon } from 'astro-icon/components';
 
-import SaveButton from './SaveButton.svelte';
+import SaveButton from './SaveButton.astro';
 import SignalMark from './SignalMark.astro';
 import { type PaperSummary } from '../lib/api';
 import { renderMathHTML } from '../lib/math';
@@ -87,7 +92,7 @@ const keywords = (paper.keywords ?? []).slice(0, 3);
         <a class="title" href={`/papers/${paper.id}`} set:html={renderMathHTML(paper.title)} />
       )
     }
-    {saved !== undefined && <SaveButton client:visible paperId={paper.id} saved={saved} />}
+    {saved !== undefined && <SaveButton paperId={paper.id} saved={saved} />}
   </div>
   <p class="meta">
     {
