@@ -16,6 +16,7 @@
     Info,
     LineChart,
     Newspaper,
+    PanelRightClose,
     Settings2,
     Sparkles,
     TrendingUp,
@@ -150,6 +151,7 @@
             class="btn btn-nav"
             href={item.href}
             aria-current={isCurrent(item.href) ? 'page' : undefined}
+            title={item.label}
             data-astro-prefetch={item.prefetch === false ? 'false' : undefined}
             style={isCurrent(item.href) ? 'view-transition-name: rail-active' : undefined}
           >
@@ -167,7 +169,13 @@
                drawer's document-level delegate reads the attribute off the bubbled click;
                the narrow panel closes itself first (hide is a no-op when it is the wide
                rail). -->
-          <button class="btn btn-nav settings" type="button" data-open-settings onclick={hide}>
+          <button
+            class="btn btn-nav settings"
+            type="button"
+            title="Settings"
+            data-open-settings
+            onclick={hide}
+          >
             <Settings2 size={16} aria-hidden="true" />
             <span>Settings</span>
           </button>
@@ -175,6 +183,20 @@
       {/if}
     </ul>
   {/each}
+  <!-- Wide screens only (CSS): shrinks the rail to an icon strip and back. Plain markup -
+       lib/layout-controller.ts takes the press and the "[" key, stores the choice, and
+       keeps the pressed state and the label true; the strip itself is CSS keyed on
+       html[data-rail], which the pre-paint script sets before the first frame. -->
+  <button
+    class="btn btn-nav collapse"
+    type="button"
+    data-toggle-rail
+    aria-pressed="false"
+    aria-label="Collapse the side rail"
+  >
+    <PanelRightClose size={16} aria-hidden="true" />
+    <span>Collapse</span>
+  </button>
   {#if showSignIn}
     <!-- Narrow widths only (CSS): in the drawer the header has no room for the button, so
          the account entry lives here; the wide rail never duplicates the header's. -->
@@ -248,6 +270,60 @@
   .account {
     display: none;
   }
+  /* The collapse control sits apart at the foot of the list, dressed like a destination
+     but quieter: it changes the rail, it does not go anywhere. */
+  .rail .collapse {
+    justify-content: flex-start;
+    width: 100%;
+    margin-top: 0.9rem;
+    padding: 0.5rem 0.7rem;
+    border-radius: var(--radius-sm, 10px);
+    color: var(--muted, #5d6570);
+    font-size: 0.8125rem;
+  }
+  .rail .collapse :global(svg) {
+    color: var(--muted, #5d6570);
+    transition: transform var(--dur-fast, 0.15s) var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+  }
+
+  /* The icon strip. Above 64rem only - the drawer below always opens in full. The labels
+     are clipped, not removed, so each link keeps its name for a screen reader; sighted
+     readers get the title tooltip. :global because the attribute is on <html>. */
+  @media (min-width: 64.01rem) {
+    :global(html[data-rail='collapsed']) .rail {
+      padding-left: 0.5rem;
+      padding-right: 0.5rem;
+    }
+    :global(html[data-rail='collapsed']) .rail a,
+    :global(html[data-rail='collapsed']) .rail .settings,
+    :global(html[data-rail='collapsed']) .rail .collapse {
+      justify-content: center;
+      padding: 0.6rem 0;
+    }
+    :global(html[data-rail='collapsed']) .rail .btn-nav span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    /* A section title has no room; a hairline keeps the grouping. */
+    :global(html[data-rail='collapsed']) .section-title {
+      height: 0;
+      margin: 0.6rem 0.5rem;
+      padding: 0;
+      border-top: 1px solid var(--line, #e6e1d5);
+      overflow: hidden;
+      color: transparent;
+    }
+    :global(html[data-rail='collapsed']) .section-title:first-of-type {
+      display: none;
+    }
+    :global(html[data-rail='collapsed']) .rail .collapse :global(svg) {
+      transform: scaleX(-1);
+    }
+  }
 
   @media (max-width: 64rem) {
     .rail {
@@ -279,6 +355,9 @@
     .rail.open {
       visibility: visible;
       transform: translateX(0);
+    }
+    .rail .collapse {
+      display: none;
     }
     .close {
       display: inline-flex;
@@ -351,7 +430,8 @@
 
   @media (prefers-reduced-motion: reduce) {
     .rail,
-    .backdrop {
+    .backdrop,
+    .rail .collapse :global(svg) {
       transition: none;
     }
   }
