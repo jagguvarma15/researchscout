@@ -5,6 +5,7 @@ import FilterSidebar from '../components/FilterSidebar.svelte';
 import PageIntro from '../components/PageIntro.astro';
 import PaperRow from '../components/PaperRow.astro';
 import PaperTableHead from '../components/PaperTableHead.astro';
+import SplitView from '../components/SplitView.astro';
 import ViewSwitch from '../components/ViewSwitch.astro';
 import Telemetry from '../components/Telemetry.svelte';
 import Base from '../layouts/Base.astro';
@@ -121,7 +122,7 @@ const filterCount = [
         action={{ href: '/', label: 'Back to the feed' }}
       />
     ) : (
-      <Fragment>
+      <SplitView>
         <div class="head-gap">
           <PaperTableHead />
         </div>
@@ -141,7 +142,7 @@ const filterCount = [
           </PaperRow>
         ))}
         </ul>
-      </Fragment>
+      </SplitView>
     )
   }
 
