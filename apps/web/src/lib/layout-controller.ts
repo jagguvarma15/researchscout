@@ -1,6 +1,6 @@
 // One listener for the layout controls that are plain markup: the view switch in a list's
-// toolbar ([data-set-view]) and the rail's collapse button ([data-toggle-rail]), plus the
-// "[" shortcut. The look itself is CSS keyed on html attributes that the pre-paint script
+// toolbar ([data-set-view]), its preview toggle ([data-toggle-split]) and the rail's
+// collapse button ([data-toggle-rail]), plus the "[" shortcut. The look itself is CSS keyed on html attributes that the pre-paint script
 // has already set, so a control is right before this module runs; what this adds is the
 // press, and the aria-pressed state a stylesheet cannot write.
 
@@ -8,6 +8,8 @@ import { PREFS_EVENT, updatePrefs, withViewTransition, type View } from './prefs
 
 // The rail is a column only above this width; below it is a drawer with nothing to collapse.
 const WIDE = '(min-width: 64.01rem)';
+// The preview pane needs this much room beside a list; narrower and there is no pane.
+const SPLIT_WIDE = '(min-width: 80rem)';
 
 let started = false;
 
@@ -18,6 +20,29 @@ function currentView(): 'list' | View {
 
 function railCollapsed(): boolean {
   return document.documentElement.dataset.rail === 'collapsed';
+}
+
+function splitOn(): boolean {
+  return document.documentElement.dataset.split === 'on';
+}
+
+let previewRequested = false;
+
+/**
+ * Bring in the preview pane's code the first time the pane is actually on screen: the
+ * preference on, the window wide enough, and a list on the page that has one. Everyone
+ * else never downloads it.
+ */
+export function loadPreviewWhenNeeded(): void {
+  if (previewRequested || !splitOn() || !window.matchMedia(SPLIT_WIDE).matches) return;
+  if (document.querySelector('[data-preview-pane]') === null) return;
+  previewRequested = true;
+  void import('./preview-controller')
+    .then((module) => module.initPreviewController())
+    .catch(() => {
+      // A failed chunk load leaves titles as ordinary links; try again on the next page.
+      previewRequested = false;
+    });
 }
 
 /** Bring every layout control on the page in line with the attributes on <html>. */
@@ -33,6 +58,10 @@ export function syncLayoutControls(root: ParentNode = document): void {
     button.setAttribute('aria-label', label);
     button.title = `${label} ([)`;
   }
+  const split = splitOn();
+  for (const button of root.querySelectorAll<HTMLElement>('[data-toggle-split]')) {
+    button.setAttribute('aria-pressed', String(split));
+  }
 }
 
 export function setView(view: 'list' | View): void {
@@ -46,6 +75,12 @@ export function setView(view: 'list' | View): void {
 
 export function toggleRail(): void {
   updatePrefs({ rail: railCollapsed() ? null : 'collapsed' });
+}
+
+export function toggleSplit(): void {
+  withViewTransition(() => {
+    updatePrefs({ split: splitOn() ? null : 'on' });
+  });
 }
 
 function isTyping(target: EventTarget | null): boolean {
@@ -71,6 +106,10 @@ export function initLayoutController(): void {
       if (view === 'list' || view === 'cards' || view === 'table') setView(view);
       return;
     }
+    if (target?.closest('[data-toggle-split]')) {
+      toggleSplit();
+      return;
+    }
     if (target?.closest('[data-toggle-rail]')) toggleRail();
   });
   document.addEventListener('keydown', (event) => {
@@ -80,7 +119,14 @@ export function initLayoutController(): void {
     toggleRail();
   });
   // Every change, whoever made it - a press here, a preset in the settings drawer.
-  document.addEventListener(PREFS_EVENT, () => syncLayoutControls());
+  document.addEventListener(PREFS_EVENT, () => {
+    syncLayoutControls();
+    loadPreviewWhenNeeded();
+  });
   // The first load and every soft navigation bring new buttons.
-  document.addEventListener('astro:page-load', () => syncLayoutControls());
+  document.addEventListener('astro:page-load', () => {
+    syncLayoutControls();
+    loadPreviewWhenNeeded();
+  });
+  window.matchMedia(SPLIT_WIDE).addEventListener('change', loadPreviewWhenNeeded);
 }
