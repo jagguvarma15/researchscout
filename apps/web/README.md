@@ -40,9 +40,43 @@ default 80).
 Reads that carry no account token and are not under `/v1/me` - topics, digests, models,
 benchmarks, a paper and its neighborhood, searches - are held in process for
 `CATALOG_CACHE_TTL_MS` (default `30000`; `0` turns the cache off). The feed is never held:
-it leaves out the reader's dismissed papers. Signed-in catalogue pages without save
-controls are sent with `private, max-age=15` so the client router's hover-prefetch is
-reused by the click; everything else personal stays `no-store` (`src/lib/cache-policy.ts`).
+it leaves out the reader's dismissed papers. Signed-in catalogue, paper and digest pages
+are sent with `private, max-age=15` so the client router's hover-prefetch is reused by the
+click; the feed, search and everything else personal stay `no-store`
+(`src/lib/cache-policy.ts`).
+
+## Client weight
+
+What a page loads before it is usable is held to a budget. `node scripts/perf-budget.mjs`
+reads the HTML the built server sends and adds up the eager script, the render-blocking
+CSS and the islands that hydrate on load, in gzip kB, and checks the latin text face is
+preloaded; CI runs it after the build and fails a page that goes over. `--report` prints
+the table without failing, `--verbose` lists each eager script. The budgets sit a little
+above today's numbers, so raising one is a decision made in a commit.
+
+Three rules keep the numbers where they are:
+
+- **Save buttons are markup.** `src/components/SaveButton.astro` renders a plain
+  `button[data-save]` with its state in `aria-pressed`; one delegated listener
+  (`src/lib/save-controller.ts`, started from the layout's script) drives every button on
+  the page. It also remembers toggles for thirty seconds and repaints buttons after each
+  navigation, which is what makes the fifteen-second page cache above safe. Markup added
+  to a page later calls `reconcileSaveButtons(root)`.
+- **Panels hydrate when needed.** `client:ondemand` (`src/directives/ondemand.ts`) wakes
+  an island when the browser is idle, or at once on a press inside it or on an element
+  matching the directive's value (`client:ondemand="[data-open-filters]"`), and replays
+  that press when the component is ready. Use it for anything closed on arrival; keep
+  `client:load` for what is visible and interactive in the first paint.
+- **Styles travel with what uses them.** The KaTeX stylesheet is imported by the files
+  that render math, not by the layout, so a page without math does not block on it. The
+  layout preloads the Inter latin face, and the Newsreader face on pages that pass
+  `serif`.
+
+`node scripts/hydration-smoke.mjs` (API up, after a build) presses each deferred panel
+before its code has arrived and checks it still opens once, that the panels wake on their
+own, and that a save toggles through the proxy and survives a reload. Error reporting
+loads the same way: `src/lib/sentry-client.ts` imports the SDK on idle and replays the
+errors it buffered meanwhile.
 
 ## Filters, math, and the reader
 
