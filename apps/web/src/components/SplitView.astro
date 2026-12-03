@@ -1,0 +1,116 @@
+---
+// A list with a preview pane beside it. Wrap a paper list in this and, when the reader has
+// the split view on (html[data-split='on'], set before first paint) and the window is at
+// least 80rem wide, the list narrows to a column and a pane holds the selected paper.
+// Anywhere else the wrapper is invisible: the pane is display: none and the list is the
+// page it always was.
+//
+// Plain markup, no island. The grid is reserved by CSS from the html attribute, so the
+// page does not shift when the script arrives; lib/preview-controller.ts - loaded only
+// when the split view is actually showing - handles selection and fills the pane with the
+// fragment /partials/paper/ renders.
+---
+
+<div class="split">
+  <div class="split-list">
+    <slot />
+  </div>
+  <aside class="split-pane" aria-label="Preview" data-preview-pane>
+    {/* Present and empty from the start so the announcement of a newly shown paper is
+        heard: a live region has to exist before its text changes. */}
+    <p class="pane-status" role="status" data-preview-status></p>
+    <div class="pane-body" data-preview-body>
+      <div class="pane-empty" data-preview-empty>
+        <p class="pane-kicker">Preview</p>
+        <p class="pane-lede">Pick a paper from the list to read its abstract here.</p>
+        <p class="pane-keys">
+          <kbd>j</kbd><kbd>k</kbd> move
+          <span aria-hidden="true">·</span>
+          <kbd>Enter</kbd> open
+          <span aria-hidden="true">·</span>
+          <kbd>Esc</kbd> close preview
+        </p>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<style>
+  .split-pane {
+    display: none;
+  }
+  .split-list {
+    min-width: 0;
+  }
+  @media (min-width: 80rem) {
+    :global(html[data-split='on']) .split {
+      display: grid;
+      grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+      gap: var(--space-5);
+      align-items: start;
+    }
+    /* Pinned under the header and scrolled on its own, so a long abstract never moves
+       the list the reader is working down. */
+    :global(html[data-split='on']) .split-pane {
+      display: block;
+      position: sticky;
+      top: calc(var(--nav-height) + var(--space-4));
+      min-width: 0;
+      max-height: calc(100dvh - var(--nav-height) - 2 * var(--space-4));
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding: 1.4rem 1.6rem;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+      background: var(--surface);
+    }
+  }
+  .pane-status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .pane-body {
+    transition: opacity var(--dur-fast) var(--ease-out);
+  }
+  /* Set by the controller only when a fetch is slow enough to notice. */
+  .pane-body:global(.loading) {
+    opacity: 0.55;
+  }
+  .pane-kicker {
+    margin: 0 0 0.5rem;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    letter-spacing: var(--track-caps-wide);
+    text-transform: uppercase;
+  }
+  .pane-lede {
+    margin: 0;
+    color: var(--muted);
+  }
+  .pane-keys {
+    margin: 1rem 0 0;
+    color: var(--muted);
+    font-size: var(--text-xs);
+  }
+  kbd {
+    display: inline-block;
+    margin-right: 0.2rem;
+    padding: 0 0.4rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    font: inherit;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pane-body {
+      transition: none;
+    }
+  }
+  :global(html[data-motion='reduced']) .pane-body {
+    transition: none;
+  }
+</style>
