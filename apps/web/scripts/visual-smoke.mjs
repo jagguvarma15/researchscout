@@ -187,7 +187,9 @@ async function shoot(browser, name, viewport) {
 
 // A second pass with stored preferences: dark theme, ocean accent, large type, compact
 // density - seeded before load, so the shots prove the pre-paint script applies them under
-// the built content policy, and the profile shot shows the avatar grid in dark.
+// the built content policy, and the profile shot shows the avatar grid in dark. The seed is
+// deliberately a version 1 envelope: it is what every existing reader has stored, and this
+// shot is the proof that the version 2 code still reads it.
 async function shootPrefs(browser) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await context.addInitScript(() => {
@@ -205,6 +207,56 @@ async function shootPrefs(browser) {
   await page.waitForTimeout(900);
   await page.screenshot({ path: `${OUT}/desktop-profile.png`, fullPage: false });
   await context.close();
+}
+
+// The layout preferences: each feed view, the focused width and the icon rail, alone and
+// as the presets combine them, seeded before load like the pass above. The seeds carry no
+// `at` stamp on purpose - a stamped envelope is newer than the local account's copy, would
+// be synced to it, and every later shot and smoke would then open in that layout.
+async function shootLayouts(browser) {
+  const FEED = '/?days=90';
+  const shots = [
+    ['desktop-view-cards', FEED, { width: 1280, height: 900 }, { view: 'cards' }, null],
+    ['desktop-view-table', FEED, { width: 1280, height: 900 }, { view: 'table' }, null],
+    ['desktop-view-table-dark', FEED, { width: 1280, height: 900 }, { view: 'table' }, 'dark'],
+    ['desktop-width-focused', FEED, { width: 1440, height: 900 }, { width: 'focused' }, null],
+    ['desktop-rail-collapsed', FEED, { width: 1280, height: 900 }, { rail: 'collapsed' }, null],
+    [
+      'desktop-preset-focus',
+      FEED,
+      { width: 1440, height: 900 },
+      { view: 'cards', width: 'focused', rail: 'collapsed' },
+      null,
+    ],
+    [
+      'desktop-preset-dense',
+      FEED,
+      { width: 1280, height: 900 },
+      { view: 'table', rail: 'collapsed', split: 'on' },
+      null,
+    ],
+    ['desktop-search-table', '/search?q=attention', { width: 1280, height: 900 }, { view: 'table' }, null],
+    ['desktop-foryou-cards', '/for-you', { width: 1280, height: 900 }, { view: 'cards' }, null],
+    ['phone-view-cards', FEED, { width: 390, height: 844 }, { view: 'cards' }, null],
+    // No room for columns on a phone: the stored table choice must render as the list.
+    ['phone-view-table', FEED, { width: 390, height: 844 }, { view: 'table' }, null],
+  ];
+  for (const [name, path, viewport, prefs, theme] of shots) {
+    const context = await browser.newContext({ viewport });
+    await context.addInitScript(
+      ([stored, chosenTheme]) => {
+        localStorage.setItem('rs-prefs', JSON.stringify({ v: 2, ...stored }));
+        if (chosenTheme) localStorage.setItem('rs-theme', chosenTheme);
+      },
+      [prefs, theme],
+    );
+    const page = await context.newPage();
+    await page.goto(`${BASE}${path}`, { waitUntil: 'load' });
+    await page.waitForTimeout(900);
+    await page.screenshot({ path: `${OUT}/${name}.png`, fullPage: false });
+    await context.close();
+    console.log(`captured ${name}`);
+  }
 }
 
 // One live id per detail archetype, read through the site's own proxy. With the API down
@@ -289,6 +341,7 @@ try {
   }
   await shootPrefs(browser);
   console.log('captured desktop-prefs and desktop-profile (dark, ocean, large, compact)');
+  await shootLayouts(browser);
   await shootSurfaces(browser, await discoverDetails());
   await browser.close();
 } finally {
