@@ -15,7 +15,7 @@ import SideRail from '../components/SideRail.svelte';
 import StaleBanner from '../components/StaleBanner.svelte';
 import TermsGate from '../components/TermsGate.svelte';
 import ThemeToggle from '../components/ThemeToggle.svelte';
-import { fetchAccount, type Account } from '../lib/api';
+import { type Account } from '../lib/api';
 import { ownerTag } from '../lib/owner';
 import { THEME_SCRIPT } from '../lib/theme-script.js';
 
@@ -61,12 +61,9 @@ const pageTitle = title ? `${title} — ResearchScout` : 'ResearchScout';
 const user = Astro.locals.user;
 // Only signed-in people can owe an acceptance, and asking the API here (rather than from the
 // browser) means the dialog is either in the first paint or absent - never a flash.
-const account =
-  accountFromPage !== undefined
-    ? accountFromPage
-    : user
-      ? await fetchAccount(Astro.locals.accessToken)
-      : null;
+// The read itself started in the middleware, before this page's own frontmatter ran, so by
+// now it has usually landed; awaiting it here costs no extra round trip.
+const account = accountFromPage !== undefined ? accountFromPage : await Astro.locals.account;
 const termsOutstanding = account !== null && !account.terms_accepted;
 // Stamped on <html> so client-side storage (the Scout transcript) can scope itself to the
 // signed-in account without ever seeing the sub; signed-out renders carry no tag.
