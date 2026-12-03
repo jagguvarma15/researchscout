@@ -21,6 +21,8 @@ import 'katex/dist/katex.min.css';
 //   switch - the universal .01ms guard cannot still a scroll-driven animation.
 // - The .going rules are the dismiss collapse Telemetry sequences; the reveal goes off by
 //   name while a row is leaving or its fill would beat the collapse transition.
+// - With the preview pane on, the selected row carries aria-current="true"
+//   (lib/preview-controller.ts) and a.title is the element whose press selects it.
 // - The cards and table views at the end of the stylesheet are CSS over this same markup,
 //   switched by html[data-view] inside a list that opts in with data-views. The table
 //   places cells by class (.title, .authors, .badge-primary, .cites, .sig, the save
@@ -607,6 +609,33 @@ const keywords = (paper.keywords ?? []).slice(0, 3);
     }
     :global(html[data-view='table'] main:has(ul[data-views] [data-dismiss])) {
       --table-dismiss-col: [dismiss] 3.6rem;
+    }
+  }
+
+  /* Split view -------------------------------------------------------------------------
+     With the preview pane beside it (SplitView.astro, 80rem and up) the list is a column
+     to scan and the pane is where a paper is read, so the rows give up what the pane
+     shows better. The row being previewed is marked by the controller with aria-current. */
+  @media (min-width: 80rem) {
+    :global(html[data-split='on'] .split ul[data-views]) .row[aria-current='true'] {
+      background: var(--accent-soft);
+    }
+    :global(html[data-split='on'] .split ul[data-views]) .row[aria-current='true']::after {
+      opacity: 0;
+    }
+    /* List: the abstract is in the pane. */
+    :global(html[data-split='on']:not([data-view]) .split ul[data-views]) .abstract {
+      display: none;
+    }
+    /* Table: half the width cannot hold seven columns. Authors, signal and dismiss go -
+       all three are in the pane or one view switch away - and the title gets the room. */
+    :global(html[data-split='on'][data-view='table'] .split ul[data-views]) .row {
+      grid-template-columns: [title] minmax(0, 1fr) [field] 4.75rem [cites] 3.25rem [save] 2rem;
+    }
+    :global(html[data-split='on'][data-view='table'] .split ul[data-views]) .authors,
+    :global(html[data-split='on'][data-view='table'] .split ul[data-views]) .tags > :global(.sig),
+    :global(html[data-split='on'][data-view='table'] .split ul[data-views]) .tags > .dismiss {
+      display: none;
     }
   }
 </style>
