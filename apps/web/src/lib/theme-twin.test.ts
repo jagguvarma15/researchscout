@@ -5,7 +5,12 @@ import {
   DENSITIES,
   FONT_SIZES,
   MOTIONS,
+  RAILS,
+  SPLITS,
+  VIEWS,
+  WIDTHS,
   applyTheme,
+  readEnvelope,
   readPrefs,
   updatePrefs,
 } from './prefs';
@@ -50,7 +55,18 @@ beforeEach(() => {
   document.head.innerHTML =
     '<meta name="theme-color" content="#faf7f1" media="(prefers-color-scheme: light)" />' +
     '<meta name="theme-color" content="#191713" media="(prefers-color-scheme: dark)" />';
-  for (const name of ['data-theme', 'data-accent', 'data-fontsize', 'data-density', 'data-motion']) {
+  for (const name of [
+    'data-theme',
+    'data-accent',
+    'data-fontsize',
+    'data-density',
+    'data-motion',
+    'data-view',
+    'data-width',
+    'data-rail',
+    'data-split',
+    'data-account-prefs',
+  ]) {
     document.documentElement.removeAttribute(name);
   }
 });
@@ -87,6 +103,34 @@ describe('the inline script applies what the typed module stored', () => {
     expect(document.documentElement.getAttribute('data-motion')).toBe(motion);
   });
 
+  it.each(VIEWS)('feed view %s', (view) => {
+    updatePrefs({ view });
+    document.documentElement.removeAttribute('data-view');
+    runInlineScript();
+    expect(document.documentElement.getAttribute('data-view')).toBe(view);
+  });
+
+  it.each(WIDTHS)('content width %s', (width) => {
+    updatePrefs({ width });
+    document.documentElement.removeAttribute('data-width');
+    runInlineScript();
+    expect(document.documentElement.getAttribute('data-width')).toBe(width);
+  });
+
+  it.each(RAILS)('rail %s', (rail) => {
+    updatePrefs({ rail });
+    document.documentElement.removeAttribute('data-rail');
+    runInlineScript();
+    expect(document.documentElement.getAttribute('data-rail')).toBe(rail);
+  });
+
+  it.each(SPLITS)('preview pane %s', (split) => {
+    updatePrefs({ split });
+    document.documentElement.removeAttribute('data-split');
+    runInlineScript();
+    expect(document.documentElement.getAttribute('data-split')).toBe(split);
+  });
+
   it.each(['dark', 'light'] as const)('theme choice %s', (choice) => {
     applyTheme(choice);
     document.documentElement.removeAttribute('data-theme');
@@ -103,9 +147,93 @@ describe('both sides reject the same envelopes', () => {
     expect(readPrefs()).toEqual({});
   });
 
-  it('an envelope from another version', () => {
-    localStorage.setItem('rs-prefs', JSON.stringify({ v: 2, accent: ACCENTS[0] }));
+  it('an envelope from a version neither knows', () => {
+    localStorage.setItem('rs-prefs', JSON.stringify({ v: 3, accent: ACCENTS[0] }));
     runInlineScript();
+    expect(document.documentElement.hasAttribute('data-accent')).toBe(false);
+    expect(readPrefs()).toEqual({});
+  });
+});
+
+describe('a version 1 envelope is upgraded, never dropped', () => {
+  const legacy = { v: 1, accent: 'ocean', fontSize: 'large', density: 'compact', motion: 'reduced' };
+
+  it('both sides read every choice it holds', () => {
+    localStorage.setItem('rs-prefs', JSON.stringify(legacy));
+    runInlineScript();
+    const root = document.documentElement;
+    expect(root.getAttribute('data-accent')).toBe('ocean');
+    expect(root.getAttribute('data-fontsize')).toBe('large');
+    expect(root.getAttribute('data-density')).toBe('compact');
+    expect(root.getAttribute('data-motion')).toBe('reduced');
+    expect(readPrefs()).toEqual({
+      accent: 'ocean',
+      fontSize: 'large',
+      density: 'compact',
+      motion: 'reduced',
+    });
+  });
+
+  it('the next change rewrites it as version 2 with everything kept', () => {
+    localStorage.setItem('rs-prefs', JSON.stringify(legacy));
+    updatePrefs({ view: 'table' });
+    const stored = JSON.parse(localStorage.getItem('rs-prefs') ?? 'null');
+    expect(stored).toMatchObject({ ...legacy, v: 2, view: 'table' });
+    expect(stored.at).toBeGreaterThan(0);
+    document.documentElement.removeAttribute('data-view');
+    runInlineScript();
+    expect(document.documentElement.getAttribute('data-view')).toBe('table');
+    expect(document.documentElement.getAttribute('data-accent')).toBe('ocean');
+  });
+
+  it('it has no stamp, so it reads as older than any account copy', () => {
+    localStorage.setItem('rs-prefs', JSON.stringify(legacy));
+    expect(readEnvelope().at).toBe(0);
+  });
+});
+
+describe('the account copy on <html> is adopted only when it is newer', () => {
+  function stampAccount(envelope: unknown) {
+    document.documentElement.setAttribute('data-account-prefs', JSON.stringify(envelope));
+  }
+
+  it('a newer copy replaces the local envelope before anything is applied', () => {
+    localStorage.setItem('rs-prefs', JSON.stringify({ v: 2, at: 1000, view: 'cards' }));
+    stampAccount({ v: 2, at: 2000, view: 'table', rail: 'collapsed' });
+    runInlineScript();
+    expect(document.documentElement.getAttribute('data-view')).toBe('table');
+    expect(document.documentElement.getAttribute('data-rail')).toBe('collapsed');
+    expect(readEnvelope()).toEqual({ v: 2, at: 2000, view: 'table', rail: 'collapsed' });
+  });
+
+  it('an older copy - a page held in the browser cache - changes nothing', () => {
+    localStorage.setItem('rs-prefs', JSON.stringify({ v: 2, at: 3000, view: 'cards' }));
+    stampAccount({ v: 2, at: 2000, view: 'table' });
+    runInlineScript();
+    expect(document.documentElement.getAttribute('data-view')).toBe('cards');
+    expect(readEnvelope().at).toBe(3000);
+  });
+
+  it('a first visit on a new device takes the account copy', () => {
+    stampAccount({ v: 2, at: 2000, accent: 'plum', width: 'focused' });
+    runInlineScript();
+    expect(document.documentElement.getAttribute('data-accent')).toBe('plum');
+    expect(document.documentElement.getAttribute('data-width')).toBe('focused');
+  });
+
+  it('an account with nothing synced (stamp zero) never overwrites local choices', () => {
+    localStorage.setItem('rs-prefs', JSON.stringify({ v: 1, accent: 'forest' }));
+    stampAccount({ v: 2, at: 0 });
+    runInlineScript();
+    expect(document.documentElement.getAttribute('data-accent')).toBe('forest');
+  });
+
+  it('a malformed copy is ignored, and a hostile value never reaches an attribute', () => {
+    document.documentElement.setAttribute('data-account-prefs', '{not json');
+    runInlineScript();
+    stampAccount({ v: 2, at: 5000, view: '"><script>', accent: 'neon' });
+    runInlineScript();
+    expect(document.documentElement.hasAttribute('data-view')).toBe(false);
     expect(document.documentElement.hasAttribute('data-accent')).toBe(false);
     expect(readPrefs()).toEqual({});
   });
