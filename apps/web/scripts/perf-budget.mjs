@@ -1,0 +1,203 @@
+// What every page makes the browser fetch before it is usable, held to a budget.
+//
+// Runs against the build in dist/ with no API behind it (pages degrade to their empty
+// states, which is all the shell needs), so it works in CI. For each page it reads the HTML
+// the server sends and adds up:
+//
+// - eager script: module scripts, modulepreloads, and the code of islands that hydrate on
+//   load, each followed through its static imports. Islands that wait (idle, visible,
+//   ondemand, media) are counted separately - they cost bytes but not the first paint.
+// - render-blocking CSS: every stylesheet link.
+// - font preloads: the woff2 files the page asks for up front.
+//
+// Sizes are gzip, because that is what crosses the wire. `--report` prints the table and
+// exits 0 whatever the numbers; without it a page over budget fails the run.
+//
+// Run after `pnpm build`:  node scripts/perf-budget.mjs [--report] [--verbose]
+// (--verbose lists each eager script with its size, largest first).
+
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
+
+const PORT = 4393;
+const BASE = `http://127.0.0.1:${PORT}`;
+const CLIENT_DIR = fileURLToPath(new URL('../dist/client', import.meta.url));
+const ENTRY = fileURLToPath(new URL('../dist/server/entry.mjs', import.meta.url));
+const REPORT_ONLY = process.argv.includes('--report');
+const VERBOSE = process.argv.includes('--verbose');
+
+// Budgets in gzip kB. Set a little above what the build measures today, so they catch a
+// regression rather than record an aspiration: raise one only with a reason in the commit.
+const BUDGETS = {
+  // Measured 45.1, and 47.5 when a Sentry DSN is built in (the loader, not the SDK): the
+  // Svelte runtime, the omnibox, the rail, the theme toggle, the router.
+  eagerJs: 50,
+  // Measured 19.9 on the feed (layout + math + the feed's own), 9.8 on a page without math.
+  blockingCss: 22,
+  // Omnibox, theme toggle, rail - plus the terms dialog for a reader who still owes it.
+  eagerIslands: 4,
+};
+// The latin text face has to be preloaded on every page, or the first paint is a fallback
+// font that then swaps.
+const REQUIRED_FONT_PRELOAD = /inter-latin-wght-normal\.[\w-]+\.woff2$/;
+
+const PAGES = ['/about', '/', '/topics'];
+
+if (!existsSync(ENTRY)) {
+  console.error('perf-budget: dist/server/entry.mjs not found - run `pnpm build` first.');
+  process.exit(1);
+}
+
+function portFree(port) {
+  return new Promise((resolve) => {
+    const probe = createServer();
+    probe.once('error', () => resolve(false));
+    probe.once('listening', () => probe.close(() => resolve(true)));
+    probe.listen(port, '127.0.0.1');
+  });
+}
+
+if (!(await portFree(PORT))) {
+  console.error(`perf-budget: port ${PORT} is in use - stop whatever holds it and rerun.`);
+  process.exit(1);
+}
+
+const gzipSizes = new Map();
+function gzipSize(urlPath) {
+  if (gzipSizes.has(urlPath)) return gzipSizes.get(urlPath);
+  const file = `${CLIENT_DIR}${urlPath.split('?')[0]}`;
+  const size = existsSync(file) ? gzipSync(readFileSync(file)).length : 0;
+  gzipSizes.set(urlPath, size);
+  return size;
+}
+
+// A chunk plus everything it imports statically. Dynamic import() is left out on purpose:
+// that code loads when something asks for it, which is the point of splitting it.
+function withStaticImports(urlPath, seen) {
+  if (seen.has(urlPath)) return;
+  seen.add(urlPath);
+  const file = `${CLIENT_DIR}${urlPath}`;
+  if (!existsSync(file)) return;
+  const source = readFileSync(file, 'utf8');
+  const dir = urlPath.slice(0, urlPath.lastIndexOf('/') + 1);
+  const pattern = /(?:^|[;\s}])(?:import|export)\s*(?:[\w*${},\s]+from\s*)?["'](\.{1,2}\/[^"']+)["']/g;
+  for (const match of source.matchAll(pattern)) {
+    withStaticImports(new URL(match[1], `http://x${dir}`).pathname, seen);
+  }
+}
+
+function attr(tag, name) {
+  const match = tag.match(new RegExp(`\\s${name}="([^"]*)"`));
+  return match ? match[1] : null;
+}
+
+function measure(html) {
+  const eager = new Set();
+  const deferred = new Set();
+  const css = new Set();
+  const fonts = [];
+  const islands = {};
+
+  for (const tag of html.match(/<link\b[^>]*>/g) ?? []) {
+    const rel = attr(tag, 'rel');
+    const href = attr(tag, 'href');
+    if (!href) continue;
+    if (rel === 'stylesheet') css.add(href);
+    if (rel === 'modulepreload') withStaticImports(href, eager);
+    if (rel === 'preload' && attr(tag, 'as') === 'font') fonts.push(href);
+  }
+  for (const tag of html.match(/<script\b[^>]*>/g) ?? []) {
+    const src = attr(tag, 'src');
+    if (src && attr(tag, 'type') === 'module') withStaticImports(src, eager);
+  }
+  for (const tag of html.match(/<astro-island\b[^>]*>/g) ?? []) {
+    const directive = attr(tag, 'client') ?? 'load';
+    islands[directive] = (islands[directive] ?? 0) + 1;
+    const bucket = directive === 'load' || directive === 'only' ? eager : deferred;
+    for (const name of ['component-url', 'renderer-url', 'before-hydration-url']) {
+      const url = attr(tag, name);
+      if (url) withStaticImports(url, bucket);
+    }
+  }
+  // Code an eager island already pulled in is not paid for again by a deferred one.
+  for (const url of eager) deferred.delete(url);
+
+  const sum = (urls) => [...urls].reduce((total, url) => total + gzipSize(url), 0);
+  return {
+    eagerFiles: [...eager].map((url) => [url, gzipSize(url)]).sort((a, b) => b[1] - a[1]),
+    eagerJs: sum(eager) / 1024,
+    deferredJs: sum(deferred) / 1024,
+    blockingCss: sum(css) / 1024,
+    fonts,
+    islands,
+    eagerIslands: (islands.load ?? 0) + (islands.only ?? 0),
+  };
+}
+
+// No API on purpose: port 9 refuses at once, and every page renders its degraded state.
+const server = spawn('node', [ENTRY], {
+  env: { ...process.env, HOST: '127.0.0.1', PORT: String(PORT), API_URL: 'http://127.0.0.1:9' },
+  stdio: 'ignore',
+});
+
+let failed = false;
+try {
+  let up = false;
+  for (let attempt = 0; attempt < 60 && !up; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    up = await fetch(`${BASE}/about`).then(
+      (response) => response.status < 500,
+      () => false,
+    );
+  }
+  if (!up) throw new Error('the built server did not answer on /about');
+
+  const kb = (value) => value.toFixed(1).padStart(7);
+  console.log('gzip kB; budgets: ' + JSON.stringify(BUDGETS));
+  console.log('');
+  console.log(
+    'page'.padEnd(12) + 'eager js'.padStart(9) + 'later js'.padStart(9) + 'css'.padStart(8) +
+      '  islands'.padEnd(34) + 'font preloads',
+  );
+  for (const path of PAGES) {
+    const html = await fetch(`${BASE}${path}`).then((response) => response.text());
+    const result = measure(html);
+    const islandText = Object.entries(result.islands)
+      .map(([directive, count]) => `${directive} ${count}`)
+      .join(', ');
+    console.log(
+      path.padEnd(12) + kb(result.eagerJs) + '  ' + kb(result.deferredJs) + ' ' +
+        kb(result.blockingCss) + '  ' + islandText.padEnd(32) +
+        (result.fonts.map((href) => href.split('/').pop()).join(', ') || 'none'),
+    );
+    if (VERBOSE) {
+      for (const [url, size] of result.eagerFiles) {
+        console.log(`    ${(size / 1024).toFixed(1).padStart(6)}  ${url.split('/').pop()}`);
+      }
+    }
+    const over = [];
+    if (result.eagerJs > BUDGETS.eagerJs) over.push(`eager js ${result.eagerJs.toFixed(1)} > ${BUDGETS.eagerJs}`);
+    if (result.blockingCss > BUDGETS.blockingCss) over.push(`css ${result.blockingCss.toFixed(1)} > ${BUDGETS.blockingCss}`);
+    if (result.eagerIslands > BUDGETS.eagerIslands) over.push(`eager islands ${result.eagerIslands} > ${BUDGETS.eagerIslands}`);
+    if (!result.fonts.some((href) => REQUIRED_FONT_PRELOAD.test(href))) over.push('the latin text face is not preloaded');
+    for (const problem of over) {
+      failed = true;
+      console.log(`  over budget on ${path}: ${problem}`);
+    }
+  }
+} catch (error) {
+  failed = true;
+  console.error(`perf-budget: ${error instanceof Error ? error.message : error}`);
+} finally {
+  server.kill('SIGTERM');
+}
+
+if (failed && !REPORT_ONLY) {
+  console.error('\nperf-budget: over budget.');
+  process.exit(1);
+}
+console.log(failed ? '\nperf-budget: over budget (report only).' : '\nperf-budget: within budget.');
+process.exit(0);
