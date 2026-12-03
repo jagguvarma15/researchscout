@@ -7,6 +7,7 @@ import EmptyState from '../components/EmptyState.astro';
 import FilterSidebar from '../components/FilterSidebar.svelte';
 import Pager from '../components/Pager.astro';
 import PaperList from '../components/PaperList.astro';
+import ViewSwitch from '../components/ViewSwitch.astro';
 import SaveButton from '../components/SaveButton.astro';
 import Telemetry from '../components/Telemetry.svelte';
 import Base from '../layouts/Base.astro';
@@ -256,6 +257,7 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
         </span>
       )
     }
+    <ViewSwitch />
   </div>
   {
     savedFilters && (
@@ -326,7 +328,7 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
 
   {
     items !== null && items.length > 0 && (
-      <PaperList papers={items} savedIds={savedIds} rankOf={rankOf} dismissible={true} />
+      <PaperList papers={items} savedIds={savedIds} rankOf={rankOf} dismissible={true} views />
     )
   }
 
@@ -424,6 +426,17 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
     margin-left: auto;
     color: var(--muted);
     font-size: var(--text-sm);
+  }
+  /* The view switch ends the row. It carries the auto margin itself for the case where
+     there is no count beside it; with one, the count already pushed them both right, and
+     two auto margins would split the free space between them. */
+  .toolbar :global(.view-switch) {
+    margin-left: auto;
+  }
+  @media (min-width: 40.01rem) {
+    .toolbar-total + :global(.view-switch) {
+      margin-left: 0;
+    }
   }
   /* Above the chips because it is an offer rather than a state: nothing is filtered yet. */
   .resume {
