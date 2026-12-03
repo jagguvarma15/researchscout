@@ -71,6 +71,18 @@ def test_normalize_strips_version() -> None:
     assert paper.external_ids["arxiv"] == "2401.12345"
 
 
+def test_normalize_keeps_the_version_beside_the_identity() -> None:
+    paper = _normalize_payload(_first_payload())
+    assert paper.version == 2
+    assert paper.id == "arxiv:2401.12345"
+
+
+def test_normalize_reads_no_version_from_an_unversioned_id() -> None:
+    payload = _first_payload()
+    payload["id"] = "http://arxiv.org/abs/2401.12345"
+    assert _normalize_payload(payload).version is None
+
+
 def test_search_query_format() -> None:
     src = ArxivSource(categories=["cs.LG", "cs.AI"])
     query = src._search_query(datetime(2024, 1, 1, tzinfo=UTC), "202406150000")
