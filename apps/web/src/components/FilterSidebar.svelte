@@ -152,8 +152,14 @@
     if (revised) params.set('revised', '1');
     if (author.trim()) params.set('author', author.trim());
     if (venue.trim()) params.set('venue', venue.trim());
+    // Remembered before the view pointer goes on: what is offered back on the next visit
+    // is a set of filters, not a claim to still be some saved view.
+    rememberFilters(params.toString());
+    // Filters changed from inside a saved view stay inside it, so its menu can offer to
+    // write them back. The technique toggles and the chips keep the pointer the same way.
+    const viewing = new URLSearchParams(window.location.search).get('view');
+    if (viewing) params.set('view', viewing);
     const query = params.toString();
-    rememberFilters(query);
     // Through the client router, so applying filters animates the feed change instead of
     // reloading the document. A search stays a search: applied from /search, the filters
     // narrow the results page rather than bouncing back to the feed.
