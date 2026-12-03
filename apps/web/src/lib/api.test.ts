@@ -6,10 +6,11 @@
 // HTTP error, and data), the derived failure copy, the id encoding, and the digest readers'
 // paging contract.
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   catalogMessage,
+  clearCatalogCache,
   digestQuery,
   fetchBenchmark,
   fetchBenchmarks,
@@ -22,8 +23,10 @@ import {
   fetchPaper,
   fetchPapers,
   fetchProviders,
-  fetchSaved,
+  fetchRelated,
   fetchSavedIds,
+  fetchSavedList,
+  fetchSystemStatus,
   fetchTopic,
   fetchTopics,
   fetchTrends,
@@ -38,8 +41,14 @@ function respondWith(body: unknown, ok = true, status = 200) {
   });
 }
 
+// Tokenless reads are cached in-process and these cases reuse paths, so every case starts
+// with an empty cache; without this the second case to read /v1/topics would be answered
+// by the first one's stub.
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
+  clearCatalogCache();
 });
 
 describe('catalogMessage', () => {
@@ -64,15 +73,15 @@ describe('catalogMessage', () => {
 
 describe('the widened list readers', () => {
   it('unwrap the items envelope on success', async () => {
-    vi.stubGlobal('fetch', respondWith({ items: [{ id: 'arxiv:1' }] }));
-    const result = await fetchSaved('token-abc');
-    expect(result).toEqual({ ok: true, data: [{ id: 'arxiv:1' }] });
+    vi.stubGlobal('fetch', respondWith({ items: [{ id: 1 }] }));
+    const result = await fetchTopics();
+    expect(result).toEqual({ ok: true, data: [{ id: 1 }] });
   });
 
   it('carry the account token as a bearer header', async () => {
-    const fetchMock = respondWith({ items: [] });
+    const fetchMock = respondWith({ ids: [] });
     vi.stubGlobal('fetch', fetchMock);
-    await fetchSaved('token-abc');
+    await fetchSavedIds('token-abc');
     const [, init] = fetchMock.mock.calls[0] as [string, { headers: Record<string, string> }];
     expect(init.headers.authorization).toBe('Bearer token-abc');
   });
@@ -313,5 +322,182 @@ describe('fetchCatalogFreshness', () => {
     };
     vi.stubGlobal('fetch', respondWith(body));
     expect(await fetchCatalogFreshness()).toEqual({ ok: true, data: body });
+  });
+});
+
+describe('fetchPapers and the reader behind it', () => {
+  it('carries the token, so the API can leave out that reader\'s dismissed papers', async () => {
+    const fetchMock = respondWith({ items: [], total: 0 });
+    vi.stubGlobal('fetch', fetchMock);
+    await fetchPapers({ days: '7' }, 'token-abc');
+    const [, init] = fetchMock.mock.calls[0] as [string, { headers: Record<string, string> }];
+    expect(init.headers.authorization).toBe('Bearer token-abc');
+  });
+
+  it('never caches the feed, even without a token: the answer depends on who asks', async () => {
+    const fetchMock = respondWith({ items: [], total: 0 });
+    vi.stubGlobal('fetch', fetchMock);
+    await fetchPapers({ days: '7' });
+    await fetchPapers({ days: '7' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('caches a search, which dismissals never touch', async () => {
+    const fetchMock = respondWith({ items: [], total: 0 });
+    vi.stubGlobal('fetch', fetchMock);
+    await fetchPapers({ q: 'attention' });
+    await fetchPapers({ q: 'attention' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends a search without the token, so signed-in readers share the cached answer', async () => {
+    const fetchMock = respondWith({ items: [], total: 0 });
+    vi.stubGlobal('fetch', fetchMock);
+    await fetchPapers({ q: 'attention' }, 'token-a');
+    await fetchPapers({ q: 'attention' }, 'token-b');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0] as [string, { headers: Record<string, string> }];
+    expect(init.headers.authorization).toBeUndefined();
+  });
+});
+
+describe('fetchSavedList', () => {
+  it('asks for a bounded preview when given a limit', async () => {
+    const fetchMock = respondWith({ items: [], tags: [] });
+    vi.stubGlobal('fetch', fetchMock);
+    await fetchSavedList({ limit: 5 }, 't');
+    const [url] = fetchMock.mock.calls[0] as [string];
+    expect(url.endsWith('/v1/me/saved?limit=5')).toBe(true);
+  });
+});
+
+describe('the catalog cache', () => {
+  beforeEach(() => {
+    clearCatalogCache();
+  });
+
+  it('answers a repeated tokenless read without a second request', async () => {
+    const fetchMock = respondWith({ items: [{ id: 1 }] });
+    vi.stubGlobal('fetch', fetchMock);
+    const first = await fetchTopics();
+    const second = await fetchTopics();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(second).toEqual(first);
+  });
+
+  it('hands every caller its own copy, so one page cannot edit what the next reads', async () => {
+    vi.stubGlobal('fetch', respondWith({ items: [{ id: 2 }, { id: 1 }] }));
+    const first = await fetchTopics();
+    if (!first.ok) throw new Error('expected data');
+    first.data.reverse();
+    (first.data[0] as { id: number }).id = 99;
+    const second = await fetchTopics();
+    expect(second).toEqual({ ok: true, data: [{ id: 2 }, { id: 1 }] });
+  });
+
+  it('keys on the whole path, query included', async () => {
+    const fetchMock = respondWith({ items: [], total: 0 });
+    vi.stubGlobal('fetch', fetchMock);
+    await fetchPapers({ q: 'attention' });
+    await fetchPapers({ q: 'diffusion' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('never caches a read that carried a token', async () => {
+    const fetchMock = respondWith({ ids: [] });
+    vi.stubGlobal('fetch', fetchMock);
+    await fetchSavedIds('token-a');
+    await fetchSavedIds('token-a');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('never caches an account read, even without a token (sign-in off answers them)', async () => {
+    const fetchMock = respondWith({ ids: [] });
+    vi.stubGlobal('fetch', fetchMock);
+    await fetchSavedIds(null);
+    await fetchSavedIds(null);
+    await fetchSavedList({ limit: 5 }, null);
+    await fetchSavedList({ limit: 5 }, null);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('never serves a tokenless answer to a call that carries a token', async () => {
+    const fetchMock = respondWith({ ids: [] });
+    vi.stubGlobal('fetch', fetchMock);
+    await fetchSavedIds(null);
+    await fetchSavedIds('token-a');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not remember a failure', async () => {
+    vi.stubGlobal('fetch', respondWith(null, false, 503));
+    expect(await fetchTopics()).toEqual({ ok: false, failure: { status: 503 } });
+    vi.stubGlobal('fetch', respondWith({ items: [] }));
+    expect(await fetchTopics()).toEqual({ ok: true, data: [] });
+  });
+
+  it('does not remember an unreachable API', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed')));
+    expect(await fetchTopics()).toEqual({ ok: false, failure: { status: null } });
+    vi.stubGlobal('fetch', respondWith({ items: [] }));
+    expect(await fetchTopics()).toEqual({ ok: true, data: [] });
+  });
+
+  it('expires an entry after the lifetime', async () => {
+    vi.useFakeTimers();
+    const fetchMock = respondWith({ items: [] });
+    vi.stubGlobal('fetch', fetchMock);
+    await fetchTopics();
+    vi.advanceTimersByTime(29_000);
+    await fetchTopics();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(2_000);
+    await fetchTopics();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('honors CATALOG_CACHE_TTL_MS, and 0 turns it off', async () => {
+    vi.stubEnv('CATALOG_CACHE_TTL_MS', '0');
+    const fetchMock = respondWith({ items: [] });
+    vi.stubGlobal('fetch', fetchMock);
+    await fetchTopics();
+    await fetchTopics();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares one request between concurrent identical reads', async () => {
+    let release: (value: unknown) => void = () => {};
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const fetchMock = vi.fn().mockImplementation(async () => {
+      await gate;
+      return { ok: true, status: 200, json: () => Promise.resolve({ items: [{ id: 7 }] }) };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const both = Promise.all([fetchTopics(), fetchTopics()]);
+    release(null);
+    const [first, second] = await both;
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(first).toEqual({ ok: true, data: [{ id: 7 }] });
+    expect(second).toEqual(first);
+  });
+
+  it('covers the paper page reads that used to bypass the shared reader', async () => {
+    const fetchMock = respondWith({ references: [], cited_by: [], similar: [] });
+    vi.stubGlobal('fetch', fetchMock);
+    await fetchRelated('arxiv:1');
+    await fetchRelated('arxiv:1');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0] as [string, { signal?: AbortSignal }];
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('leaves the status read live: it answers "is it fresh right now"', async () => {
+    const fetchMock = respondWith({ version: '0.1.0' });
+    vi.stubGlobal('fetch', fetchMock);
+    await fetchSystemStatus();
+    await fetchSystemStatus();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
