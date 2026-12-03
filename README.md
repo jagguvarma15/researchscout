@@ -38,14 +38,20 @@ Runs as plain host processes - no Docker. Needs Homebrew Postgres with pgvector 
 
 ```bash
 make setup    # deps, .env, a repo-local Postgres cluster and Kafka storage in .local/
-make start    # postgres, kafka, the streaming pipeline, api, web - prints the URLs when ready
+make start    # postgres, kafka, the streaming pipeline, api, web - logs each step, prints the URLs
 make seed     # ~25 real arXiv papers, embedded and searchable
 ```
 
 Then open http://localhost:4321. Chat needs a language model: the defaults target local
 [Ollama](https://ollama.com) (`ollama pull qwen2.5:3b-instruct`), or point `RS_LLM_*` in
-`.env` at any OpenAI-compatible provider. `make stop` shuts everything down; plain `make`
-lists every target.
+`.env` at any OpenAI-compatible provider.
+
+`make start` runs everything in the background and reports each service as it comes up;
+Ctrl-C part-way through stops whatever that run had started. `make stop` shuts the stack
+down newest first - TERM, a grace period, then KILL - and clears anything left listening
+on its ports. `make status` shows each service's port, pid and uptime, `make restart` does
+both, and `make up` starts the stack and follows its logs until Ctrl-C stops it. Plain
+`make` lists every target.
 
 ## How it works
 
