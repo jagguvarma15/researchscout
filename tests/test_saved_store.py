@@ -123,3 +123,16 @@ def test_list_saved_filters_and_orders(session: Session) -> None:
         "Beta State Spaces",
     ]
     assert saved_tags(session, "user-1") == ["rl"]
+
+
+def test_list_saved_limit_keeps_the_first_rows_of_the_order(session: Session) -> None:
+    for index, title in enumerate(["Gamma", "Alpha", "Beta"], start=1):
+        upsert_paper(session, _paper(f"2401.0000{index}", title=title))
+    _account(session, "user-1")
+    for index in (1, 2, 3):
+        save_paper(session, "user-1", f"arxiv:2401.0000{index}")
+
+    by_title = list_saved(session, "user-1", sort="title", limit=2)
+    assert [entry.paper.title for entry in by_title] == ["Alpha", "Beta"]
+    assert len(list_saved(session, "user-1", limit=1)) == 1
+    assert len(list_saved(session, "user-1")) == 3
