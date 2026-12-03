@@ -357,6 +357,83 @@ async function shootSurfaces(browser, details) {
   }
 }
 
+// The saved views menu, open. Three views are made through the site's own proxy and removed
+// afterwards; a name that is already taken is left alone and used as it stands, so a run
+// that was interrupted (or an account that really has a view called this) costs nothing.
+// With the API down there is no account to keep views in and the shots are skipped by name.
+const VIEW_SEEDS = [
+  { name: 'RL radar', query_string: 'topic=rl&days=14&sort=activity', layout: { view: 'table' } },
+  {
+    name: 'Weekend reading',
+    query_string: 'category=cs.CL&category=cs.AI&days=7&min_citations=5',
+    layout: { view: 'cards' },
+  },
+  { name: 'Revised this week', query_string: 'revised=1&days=7', layout: { split: 'on' } },
+];
+
+async function shootViews(browser) {
+  const names = ['desktop-views-menu', 'desktop-views-menu-dark', 'desktop-views-none', 'phone-views-menu'];
+  const made = [];
+  let open = null;
+  try {
+    for (const seed of VIEW_SEEDS) {
+      const response = await fetch(`${BASE}/api/me/views`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(seed),
+      });
+      if (response.ok) made.push(await response.json());
+    }
+    const listed = await fetch(`${BASE}/api/me/views`);
+    if (listed.ok) {
+      open = (await listed.json()).items.find((view) => view.name === VIEW_SEEDS[0].name) ?? null;
+    }
+  } catch {
+    // the API is down; fall through to the skip below
+  }
+  if (!open) {
+    for (const name of names) console.log(`skipped ${name}: no saved views (API down)`);
+    return;
+  }
+  const inView = `/?${open.query_string}&view=${open.id}`;
+  const shots = [
+    // As saved: the page matches the view, so there is nothing to write back.
+    [names[0], inView, { width: 1280, height: 900 }, { view: 'table' }, null],
+    // Drifted: another window and another arrangement, so Update is on offer.
+    [names[1], `/?topic=rl&days=90&view=${open.id}`, { width: 1280, height: 900 }, { view: 'cards' }, 'dark'],
+    // No view open: the bare button, and a menu with nothing to update, rename or delete.
+    [names[2], '/?days=90', { width: 1280, height: 900 }, {}, null],
+    [names[3], inView, { width: 390, height: 844 }, {}, null],
+  ];
+  try {
+    for (const [name, path, viewport, prefs, theme] of shots) {
+      const context = await browser.newContext({ viewport });
+      await context.addInitScript(
+        ([stored, chosenTheme]) => {
+          localStorage.setItem('rs-prefs', JSON.stringify({ v: 2, ...stored }));
+          if (chosenTheme) localStorage.setItem('rs-theme', chosenTheme);
+        },
+        [prefs, theme],
+      );
+      const page = await context.newPage();
+      await page.goto(`${BASE}${path}`, { waitUntil: 'load' });
+      await page.waitForTimeout(900);
+      await page.click('[data-open-views]');
+      await page.waitForSelector('.views [role="dialog"]', { timeout: 6000 });
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: `${OUT}/${name}.png`, fullPage: false });
+      await context.close();
+      console.log(`captured ${name}`);
+    }
+  } finally {
+    for (const view of made) {
+      await fetch(`${BASE}/api/me/views/${view.id}?revision=${view.revision}`, {
+        method: 'DELETE',
+      }).catch(() => undefined);
+    }
+  }
+}
+
 mkdirSync(OUT, { recursive: true });
 const server = startServer();
 try {
@@ -370,6 +447,7 @@ try {
   console.log('captured desktop-prefs and desktop-profile (dark, ocean, large, compact)');
   await shootLayouts(browser);
   await shootSurfaces(browser, await discoverDetails());
+  await shootViews(browser);
   await browser.close();
 } finally {
   server.kill();
