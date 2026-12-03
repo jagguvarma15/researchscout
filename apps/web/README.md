@@ -78,6 +78,47 @@ own, and that a save toggles through the proxy and survives a reload. Error repo
 loads the same way: `src/lib/sentry-client.ts` imports the SDK on idle and replays the
 errors it buffered meanwhile.
 
+## Layout and preferences
+
+Display choices live in one envelope in `localStorage` (`rs-prefs`), written only by
+`src/lib/prefs.ts` and applied before the first paint by the inline script in
+`src/lib/theme-script.js`, which sets one attribute on `<html>` per choice. The two files
+hold the same whitelists on purpose - the inline script cannot import - and
+`theme-twin.test.ts` runs the script against what `prefs.ts` writes to keep them in step.
+
+The envelope is version 2: `{ v: 2, accent, fontSize, density, motion, view, width, rail,
+split, at }`. A missing key is the default, so an empty envelope is the site as it was. A
+version 1 envelope is read as it stands and rewritten as version 2 on the next change;
+nothing a reader chose is dropped. `at` is the time of the last change.
+
+- **View** (`data-view`: `cards` or `table`) re-arranges any list that opts in with
+  `ul[data-views]` - the feed, search and For You. It is CSS over the one `PaperRow`
+  markup (the "View modes" block in `src/components/PaperRow.astro`), so nothing is
+  rendered twice. The table needs room and falls back to the list below 48rem;
+  `PaperTableHead.astro` is its column legend. `ViewSwitch.astro` is the toolbar control.
+- **Width** (`data-width='focused'`) holds the page column to `--focus-width`.
+- **Rail** (`data-rail='collapsed'`) shrinks the side rail to icons above 64rem; the
+  button at its foot and the `[` key toggle it.
+- **Presets** (`src/lib/presets.ts`) set view, width, rail and split together from the
+  settings panel. A preset is not stored: the active one is worked out from the four
+  values, so changing one by hand reads as Custom.
+
+Controls outside the settings panel are plain markup - `button[data-set-view]`,
+`button[data-toggle-rail]` - driven by one listener (`src/lib/layout-controller.ts`),
+the same pattern as the save buttons.
+
+For a signed-in reader the envelope follows the account. The layout puts the account's
+copy on `<html data-account-prefs>`, and the pre-paint script adopts it when its `at` is
+newer than the browser's, so a second device paints the right layout on its first frame.
+`src/lib/prefs-sync.ts` sends a change to `PATCH /v1/me` after a short pause, and the API
+keeps whichever envelope has the newer `at`. The theme and the feed defaults are not in
+the envelope and stay with the device.
+
+`node scripts/layout-smoke.mjs` (API up, after a build) presses the controls, applies a
+preset and checks a second browser with nothing stored paints the synced layout first.
+A harness that seeds `rs-prefs` must leave `at` out: a stamped seed is sent to the local
+account and then adopted by every later run.
+
 ## Filters, math, and the reader
 
 The feed is URL-driven: the filter sidebar's Extract button serializes its controls into query
