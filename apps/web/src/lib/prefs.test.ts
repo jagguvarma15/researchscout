@@ -1,8 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  PREFS_EVENT,
+  accountPrefsAttribute,
   applyTheme,
+  parseEnvelope,
   parseFeedDefaults,
+  readEnvelope,
   readPrefs,
   serializeFeedDefaults,
   themeChoice,
@@ -27,7 +31,16 @@ function memoryStorage() {
 beforeEach(() => {
   store = new Map();
   vi.stubGlobal('localStorage', memoryStorage());
-  for (const name of ['data-accent', 'data-fontsize', 'data-density', 'data-motion']) {
+  for (const name of [
+    'data-accent',
+    'data-fontsize',
+    'data-density',
+    'data-motion',
+    'data-view',
+    'data-width',
+    'data-rail',
+    'data-split',
+  ]) {
     document.documentElement.removeAttribute(name);
   }
 });
@@ -41,9 +54,19 @@ describe('readPrefs', () => {
     expect(readPrefs()).toEqual({ accent: 'ocean', density: 'compact' });
   });
 
-  it('drops an envelope from another version', () => {
-    localStorage.setItem('rs-prefs', JSON.stringify({ v: 2, accent: 'ocean' }));
+  it('reads both envelope versions and drops one it does not know', () => {
+    localStorage.setItem('rs-prefs', JSON.stringify({ v: 2, accent: 'ocean', view: 'table' }));
+    expect(readPrefs()).toEqual({ accent: 'ocean', view: 'table' });
+    localStorage.setItem('rs-prefs', JSON.stringify({ v: 3, accent: 'ocean' }));
     expect(readPrefs()).toEqual({});
+  });
+
+  it('whitelists the layout keys like the appearance ones', () => {
+    localStorage.setItem(
+      'rs-prefs',
+      JSON.stringify({ v: 2, view: 'mosaic', width: 'focused', rail: 'gone', split: 'on' })
+    );
+    expect(readPrefs()).toEqual({ width: 'focused', split: 'on' });
   });
 
   it.each(['not json', '"a string"', '[]', 'null'])('survives %s', (raw) => {
@@ -65,10 +88,61 @@ describe('updatePrefs', () => {
     expect(document.documentElement.getAttribute('data-fontsize')).toBe('large');
   });
 
-  it('removes the stored envelope when nothing is left', () => {
+  it('keeps a stamped envelope when nothing is left, so a reset can outrank an older copy', () => {
     updatePrefs({ motion: 'reduced' });
     updatePrefs({ motion: null });
-    expect(localStorage.getItem('rs-prefs')).toBeNull();
+    const stored = JSON.parse(localStorage.getItem('rs-prefs') ?? 'null');
+    expect(Object.keys(stored).sort()).toEqual(['at', 'v']);
+    expect(stored.v).toBe(2);
+    expect(readPrefs()).toEqual({});
+  });
+
+  it('applies layout choices as html attributes and clears them again', () => {
+    updatePrefs({ view: 'cards', width: 'focused', rail: 'collapsed' });
+    const root = document.documentElement;
+    expect(root.getAttribute('data-view')).toBe('cards');
+    expect(root.getAttribute('data-width')).toBe('focused');
+    expect(root.getAttribute('data-rail')).toBe('collapsed');
+    updatePrefs({ view: null, width: null, rail: null });
+    expect(root.hasAttribute('data-view')).toBe(false);
+    expect(root.hasAttribute('data-width')).toBe(false);
+    expect(root.hasAttribute('data-rail')).toBe(false);
+  });
+
+  it('announces every change with the stored envelope', () => {
+    const seen: unknown[] = [];
+    const listen = (event: Event) => seen.push((event as CustomEvent).detail);
+    document.addEventListener(PREFS_EVENT, listen);
+    updatePrefs({ view: 'table' });
+    document.removeEventListener(PREFS_EVENT, listen);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ v: 2, view: 'table' });
+    expect(seen[0]).toEqual(readEnvelope());
+  });
+});
+
+describe('accountPrefsAttribute', () => {
+  it('renders the stored copy as a clean current-version envelope', () => {
+    const attr = accountPrefsAttribute({ v: 2, at: 77, view: 'table', accent: 'neon', extra: 1 });
+    expect(JSON.parse(attr)).toEqual({ v: 2, at: 77, view: 'table' });
+  });
+
+  it.each([undefined, null, 'x', { v: 9 }])('gives %j a stamp of zero', (stored) => {
+    expect(JSON.parse(accountPrefsAttribute(stored))).toEqual({ v: 2, at: 0 });
+  });
+});
+
+describe('parseEnvelope', () => {
+  it('reads a stamp only when it is a positive finite number', () => {
+    expect(parseEnvelope({ v: 2, at: 1234 })?.at).toBe(1234);
+    expect(parseEnvelope({ v: 2, at: '1234' })?.at).toBe(0);
+    expect(parseEnvelope({ v: 2, at: -5 })?.at).toBe(0);
+    expect(parseEnvelope({ v: 2, at: Number.POSITIVE_INFINITY })?.at).toBe(0);
+    expect(parseEnvelope({ v: 1, accent: 'plum' })).toEqual({ prefs: { accent: 'plum' }, at: 0 });
+  });
+
+  it.each([null, 'x', 7, { v: 9 }, {}])('is null for %j', (raw) => {
+    expect(parseEnvelope(raw)).toBeNull();
   });
 });
 
