@@ -6,7 +6,7 @@ import PageIntro from '../components/PageIntro.astro';
 import PaperRow from '../components/PaperRow.astro';
 import Telemetry from '../components/Telemetry.svelte';
 import Base from '../layouts/Base.astro';
-import { catalogMessage, fetchPapers, fetchSaved, type PaperSummary } from '../lib/api';
+import { catalogMessage, fetchPapers, fetchSavedIds, type PaperSummary } from '../lib/api';
 
 // The results page: ranked hits for one query, with the same facet vocabulary as the feed.
 // A search without a query is just the feed, so it goes there.
@@ -43,11 +43,12 @@ const [result, savedResult] = await Promise.all([
     topic: topicParam,
     keyword,
   }),
-  fetchSaved(Astro.locals.accessToken),
+  // The id set is all the save buttons need; the whole library stays where it is.
+  fetchSavedIds(Astro.locals.accessToken),
 ]);
 const items = result.ok ? result.data.items : null;
 const failure = result.ok ? null : result.failure;
-const savedIds = new Set(savedResult.ok ? savedResult.data.map((p) => p.id) : []);
+const savedIds = new Set(savedResult.ok ? savedResult.data : []);
 const rankOf = new Map((items ?? []).map((paper, index) => [paper.id, index]));
 // Retrieval scores are small absolute numbers; the meters read relative within this list.
 const signalMax = Math.max(...(items ?? []).map((hit) => hit.score ?? 0), 0) || 1;
