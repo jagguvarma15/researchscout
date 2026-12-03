@@ -60,4 +60,19 @@
       grid-column: sig;
     }
   }
+  /* Beside the preview pane the rows drop to four columns (see PaperRow.astro); the
+     legend drops with them. */
+  @media (min-width: 80rem) {
+    :global(html[data-split='on'][data-view='table'] .split) .table-head {
+      grid-template-columns: [title] minmax(0, 1fr) [field] 4.75rem [cites] 3.25rem [save] 2rem;
+    }
+    :global(html[data-split='on'][data-view='table'] .split) .c-authors {
+      display: none;
+    }
+    /* Doubled class: the rule above that shows the signal label on pages with a signal
+       column is a long selector, and this has to outrank it. */
+    :global(html[data-split='on'][data-view='table'] main .split) span.c-sig.c-sig {
+      display: none;
+    }
+  }
 </style>
