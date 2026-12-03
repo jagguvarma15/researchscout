@@ -12,8 +12,9 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
-from sqlalchemy import Select, func, select, update
+from sqlalchemy import ColumnElement, Select, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, defer
 
@@ -21,6 +22,7 @@ from researchscout.config import get_settings
 from researchscout.schema import Author, Paper, PaperLabel
 from researchscout.store.facets import PaperFacets, SortKey, facets_where
 from researchscout.store.models import ExternalIdRow, PaperRow, SignalRow
+from researchscout.store.versions import record_version, stored_text
 
 # Columns written after ingest (scout fulltext, the streaming stages). A content
 # re-ingest carries None for these, so the conflict update must never touch them --
@@ -35,8 +37,13 @@ def upsert_paper(session: Session, paper: Paper) -> str:
     :func:`set_citation_count`, and a content re-ingest must never reset it. Columns in
     ``_ENRICHED_AFTER_INGEST`` are inserted but excluded from the conflict update for
     the same reason.
+
+    A paper that names a version also records it (:mod:`researchscout.store.versions`),
+    with the stored title and abstract read first so the new version can say what moved.
+    The version itself only ever climbs: a replayed older payload must not walk it back.
     """
-    values = {
+    previous = stored_text(session, paper.id) if paper.version is not None else None
+    values: dict[str, object] = {
         "id": paper.id,
         "title": paper.title,
         "abstract": paper.abstract,
@@ -63,17 +70,23 @@ def upsert_paper(session: Session, paper: Paper) -> str:
     for key in ("keywords", "sections", "labels"):
         if values[key] is None:
             del values[key]
+    # A source without versions carries None, which must leave a stored version alone.
+    if paper.version is not None:
+        values["version"] = paper.version
     stmt = insert(PaperRow).values(**values)
-    stmt = stmt.on_conflict_do_update(
-        index_elements=["id"],
-        set_={
-            key: stmt.excluded[key]
-            for key in values
-            if key != "id" and key not in _ENRICHED_AFTER_INGEST
-        },
-    )
+    updates: dict[str, ColumnElement[Any]] = {
+        key: stmt.excluded[key]
+        for key in values
+        if key != "id" and key not in _ENRICHED_AFTER_INGEST
+    }
+    if "version" in updates:
+        updates["version"] = func.greatest(
+            func.coalesce(PaperRow.version, 0), stmt.excluded["version"]
+        )
+    stmt = stmt.on_conflict_do_update(index_elements=["id"], set_=updates)
     session.execute(stmt)
     link_external_ids(session, paper.id, paper.external_ids)
+    record_version(session, paper, previous)
     return paper.id
 
 
@@ -360,6 +373,7 @@ def _row_to_paper(row: PaperRow, external_ids: dict[str, str], *, full_text: boo
         comment=row.comment,
         published_at=row.published_at,
         updated_at=row.updated_at,
+        version=row.version,
         source=row.source,
         url=row.url,
         pdf_url=row.pdf_url,
