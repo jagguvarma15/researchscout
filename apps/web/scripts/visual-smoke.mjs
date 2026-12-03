@@ -235,6 +235,12 @@ async function shootLayouts(browser) {
       { view: 'table', rail: 'collapsed', split: 'on' },
       null,
     ],
+    // The preview pane beside the list. The Dense preset above is the same pane beside the
+    // table; below 80rem there is no pane and the stored choice changes nothing.
+    ['desktop-split-list', FEED, { width: 1440, height: 900 }, { split: 'on' }, null],
+    ['desktop-split-list-dark', FEED, { width: 1440, height: 900 }, { split: 'on' }, 'dark'],
+    ['desktop-split-search', '/search?q=attention', { width: 1440, height: 900 }, { split: 'on' }, null],
+    ['desktop-split-too-narrow', FEED, { width: 1180, height: 900 }, { split: 'on' }, null],
     ['desktop-search-table', '/search?q=attention', { width: 1280, height: 900 }, { view: 'table' }, null],
     ['desktop-foryou-cards', '/for-you', { width: 1280, height: 900 }, { view: 'cards' }, null],
     ['phone-view-cards', FEED, { width: 390, height: 844 }, { view: 'cards' }, null],
@@ -253,6 +259,12 @@ async function shootLayouts(browser) {
     const page = await context.newPage();
     await page.goto(`${BASE}${path}`, { waitUntil: 'load' });
     await page.waitForTimeout(900);
+    // The pane's code and its first paper arrive after load; a shot taken before them
+    // would show the resting text and prove nothing.
+    if (prefs.split && viewport.width >= 1280) {
+      await page.waitForSelector('[data-preview-of]', { timeout: 6000 }).catch(() => {});
+      await page.waitForTimeout(250);
+    }
     await page.screenshot({ path: `${OUT}/${name}.png`, fullPage: false });
     await context.close();
     console.log(`captured ${name}`);
@@ -294,6 +306,8 @@ async function shootSurfaces(browser, details) {
     ['desktop-foryou-dark', '/for-you', { width: 1280, height: 800 }, 'dark'],
     ['phone-foryou', '/for-you', { width: 390, height: 844 }, null],
     ['desktop-paper', details.paper, { width: 1280, height: 900 }, null],
+    // Wide enough for the reading column to reach its cap and the page to centre.
+    ['desktop-paper-wide', details.paper, { width: 1600, height: 900 }, null],
     ['desktop-paper-dark', details.paper, { width: 1280, height: 900 }, 'dark'],
     ['desktop-digest-issue', details.digest, { width: 1280, height: 900 }, null],
     ['desktop-digest-issue-dark', details.digest, { width: 1280, height: 900 }, 'dark'],
