@@ -20,7 +20,17 @@ const PERSONAL_PATHS = ['/profile', '/saved', '/for-you', '/login', '/callback',
 // The public catalogue: the same content for every reader apart from the shell around it.
 // The feed and search are deliberately absent - the feed applies the reader's dismissals,
 // and both change with every filter, so a held copy would be wrong more often than useful.
-const CATALOGUE_PATHS = ['/topics', '/digests', '/models', '/benchmarks', '/trends', '/about', '/papers'];
+// /partials holds the preview pane's fragments: one paper each, the same for every reader.
+const CATALOGUE_PATHS = [
+  '/topics',
+  '/digests',
+  '/models',
+  '/benchmarks',
+  '/trends',
+  '/about',
+  '/papers',
+  '/partials',
+];
 
 function under(path: string, prefixes: readonly string[]): boolean {
   return prefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
@@ -57,7 +67,8 @@ export function cachePolicy(request: {
 // Requests that render a page inside the site layout, which is what needs the account.
 // Everything else - the API proxy, the auth endpoints, the feed XML - never reads it, and
 // starting the fetch there would add an API call to every save, beacon and chat stream.
-const SHELL_LESS_PREFIXES = ['/api/', '/feeds/', '/_'];
+// A fragment has no layout around it, so nothing in it reads the account either.
+const SHELL_LESS_PREFIXES = ['/api/', '/feeds/', '/partials/', '/_'];
 const SHELL_LESS_PATHS = ['/login', '/callback', '/logout', '/entry'];
 
 export function rendersShell(path: string, method: string): boolean {
