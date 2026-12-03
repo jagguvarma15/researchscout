@@ -7,6 +7,7 @@ import EmptyState from '../components/EmptyState.astro';
 import FilterSidebar from '../components/FilterSidebar.svelte';
 import Pager from '../components/Pager.astro';
 import PaperList from '../components/PaperList.astro';
+import SplitView from '../components/SplitView.astro';
 import ViewSwitch from '../components/ViewSwitch.astro';
 import SaveButton from '../components/SaveButton.astro';
 import Telemetry from '../components/Telemetry.svelte';
@@ -328,12 +329,25 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
 
   {
     items !== null && items.length > 0 && (
-      <PaperList papers={items} savedIds={savedIds} rankOf={rankOf} dismissible={true} views />
+      <SplitView>
+        <PaperList papers={items} savedIds={savedIds} rankOf={rankOf} dismissible={true} views />
+        {!q && pageCount > 1 && (
+          <Pager
+            page={page}
+            pageCount={pageCount}
+            link={(target) => pageLink(Astro.url.searchParams, target)}
+            total={total}
+            showingFrom={showingFrom}
+            showingTo={showingTo}
+            directional={true}
+          />
+        )}
+      </SplitView>
     )
   }
 
   {
-    items !== null && !q && pageCount > 1 && (
+    items !== null && items.length === 0 && !q && pageCount > 1 && (
       <Pager
         page={page}
         pageCount={pageCount}
