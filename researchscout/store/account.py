@@ -31,6 +31,7 @@ from researchscout.store.models import (
     AccountSearchRow,
     PaperRow,
 )
+from researchscout.store.views import export_views, forget_views
 
 MAX_SEARCHES = 20
 MAX_RECENT_PAPERS = 20
@@ -224,6 +225,7 @@ def export(session: Session, sub: str) -> dict[str, object]:
             {"paper_id": paper_id, "dismissed_at": at.isoformat()} for paper_id, at in dismissed
         ],
         "saved_filters": saved_filters(session, sub),
+        "saved_views": export_views(session, sub),
     }
 
 
@@ -235,6 +237,7 @@ def forget(session: Session, sub: str) -> None:
     """
     for model in (AccountSearchRow, AccountRecentPaperRow, AccountDismissalRow, AccountFilterRow):
         session.execute(delete(model).where(model.user_sub == sub))
+    forget_views(session, sub)
 
 
 def _paper_exists(session: Session, paper_id: str) -> bool:
