@@ -174,6 +174,39 @@ number is missing, and nothing at all for a paper still at its first version.
 - **`?revised=1`** narrows the feed and search to revised papers; the filter sidebar has
   the checkbox and the feed shows a removable chip.
 
+## Saved views
+
+A saved view is a name over two things: the feed's filters and how the list was arranged
+(list, cards or table, with or without the preview pane). The width and the rail are not
+part of one - they describe the window, not the reading. An account keeps up to twelve,
+numbered in the order it chooses, and `GET/POST /v1/me/views` and
+`PATCH/DELETE /v1/me/views/{id}` are the whole API.
+
+- **The open view rides the URL** as `view=<id>` behind the filters, so the toolbar button
+  can say "View: RL radar" on the server render, and the pager, the technique pills, the
+  filter chips and the filter sidebar all carry it. Changing a filter from inside a view
+  therefore stays inside it, which is what lets the menu offer to write the change back.
+  An id the account no longer has is ignored and the address opens as plain filters.
+  `view` also counts as a filter for the cookie defaults: a view that holds no filters
+  must open as the plain last week, not as the device's idea of the front page.
+- **The menu** is `src/components/ViewsMenu.svelte`, hydrated on demand; the feed fetches
+  the list alongside the papers and passes it down, so opening the menu costs no request.
+  The pure half - what a query keeps, the one-line description, whether the page has
+  drifted from its view, the words for each refusal - is `src/lib/views.ts`.
+- **Opening a view** navigates to its filters and applies its layout as the new page is
+  swapped in, so both arrive as one change. A press that opens another tab changes
+  nothing in this one.
+- **Edits name the revision they were made against.** The API refuses one made against an
+  older copy and sends the current row with the refusal; the menu takes it and says so.
+  The other refusals carry a code too (`name_taken`, `limit_reached`, `name_invalid`,
+  `not_found`), and names are unique per account whatever their case.
+- **The server reduces a submitted query** to the feed's own parameters, so a stored view
+  can only ever be a set of filters; `viewHref` reduces it again before it becomes a link.
+
+`node scripts/views-smoke.mjs` (API up, after a build) saves the page, drifts it and
+writes it back, has a second writer rename the view underneath the menu, opens a view
+with a different layout, reorders and deletes. It removes every view it makes.
+
 ## Filters, math, and the reader
 
 The feed is URL-driven: the filter sidebar's Extract button serializes its controls into query
