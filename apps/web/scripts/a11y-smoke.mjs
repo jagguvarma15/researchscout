@@ -26,6 +26,10 @@ const AXE_SOURCE = readFileSync(
 // The detail archetypes (paper article, digest issue, topic page) join at runtime with a
 // live id each - see discoverDetails.
 const PAGES = ['/', '/saved', '/for-you', '/topics', '/digests', '/models', '/benchmarks', '/profile', '/about', '/search?q=attention', '/trends'];
+const LAYOUTS = [
+  { name: 'cards', prefs: { view: 'cards' } },
+  { name: 'table + icon rail', prefs: { view: 'table', rail: 'collapsed' } },
+];
 const WIDTHS = [
   { name: 'phone', viewport: { width: 390, height: 844 } },
   { name: 'desktop', viewport: { width: 1280, height: 800 } },
@@ -72,10 +76,19 @@ async function waitForServer() {
   throw new Error('the built server did not start; did you run pnpm build?');
 }
 
-async function auditPage(browser, viewportName, viewport, path) {
+async function auditPage(browser, viewportName, viewport, path, layout = null) {
   // bypassCSP because the site ships a hashed script-src that (correctly) refuses the
   // injected axe source; the audit reads the DOM, so the policy changes nothing it sees.
   const context = await browser.newContext({ viewport, bypassCSP: true });
+  if (layout) {
+    // Seeded without a stamp, so it is never synced to the local account (see the same
+    // note in visual-smoke.mjs).
+    await context.addInitScript(
+      (stored) => localStorage.setItem('rs-prefs', JSON.stringify({ v: 2, ...stored })),
+      layout.prefs,
+    );
+    viewportName = `${viewportName}, ${layout.name}`;
+  }
   const page = await context.newPage();
   try {
     await page.goto(`${BASE}${path}`, { waitUntil: 'load' });
@@ -157,6 +170,14 @@ try {
   for (const { name, viewport } of WIDTHS) {
     for (const path of [...PAGES, ...details]) {
       await auditPage(browser, name, viewport, path);
+    }
+  }
+  // The feed views re-arrange the same rows with CSS alone - hidden cells, clipped labels,
+  // an icon-only rail - which is exactly where a name or a contrast pair goes missing.
+  const desktop = WIDTHS.find((width) => width.name === 'desktop').viewport;
+  for (const layout of LAYOUTS) {
+    for (const path of ['/?days=90', '/search?q=attention']) {
+      await auditPage(browser, 'desktop', desktop, path, layout);
     }
   }
 } finally {
