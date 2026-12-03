@@ -124,7 +124,7 @@ def session(pg_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[object]:
                 "user_interests, citation_edges, citation_fetches, events, pipeline_lineage, "
                 "account_searches, account_recent_papers, account_dismissals, account_filters, "
                 "ai_models, benchmarks, benchmark_results, scheduler_runs, llm_usage, "
-                "feed_metrics, paper_versions, users RESTART IDENTITY CASCADE"
+                "feed_metrics, paper_versions, saved_views, users RESTART IDENTITY CASCADE"
             )
         )
         # Migration 0019 guarantees the built-in local user exists; truncating users removes
