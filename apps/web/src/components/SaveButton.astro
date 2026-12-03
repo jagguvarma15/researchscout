@@ -10,15 +10,21 @@
 interface Props {
   paperId: string;
   saved: boolean;
+  /* The page's main action instead of a row's quiet icon: a filled pill with the word
+     beside the mark. Both words are in the markup and the pressed state picks one, so the
+     controller still changes a single attribute. */
+  labeled?: boolean;
+  /* The labeled form, outlined: for a place where another button is the main action. */
+  quiet?: boolean;
 }
 
-const { paperId, saved } = Astro.props;
+const { paperId, saved, labeled = false, quiet = false } = Astro.props;
 const label = saved ? 'Remove from reading list' : 'Save to reading list';
 ---
 
 <span class="save-wrap">
   <button
-    class="save"
+    class:list={['save', { labeled, quiet: labeled && quiet }]}
     type="button"
     data-save={paperId}
     aria-pressed={saved ? 'true' : 'false'}
@@ -42,6 +48,14 @@ const label = saved ? 'Remove from reading list' : 'Save to reading list';
       ></path>
       <path class="check" d="m9 10 2 2 4-4"></path>
     </svg>
+    {
+      labeled && (
+        <span class="word" aria-hidden="true">
+          <span class="off">Save</span>
+          <span class="on">Saved</span>
+        </span>
+      )
+    }
   </button>
   {/* Always present and empty: a live region has to exist before its text changes for the
       change to be announced. The controller writes the failure here and clears it. */}
@@ -119,6 +133,57 @@ const label = saved ? 'Remove from reading list' : 'Save to reading list';
   .save[aria-pressed='true']:hover:not(:disabled) {
     background: var(--accent-soft);
     color: var(--accent-hover);
+  }
+  /* The labeled form: filled while there is something to do, outlined once it is done, so
+     the page's one strong button is always the next action. */
+  .save.labeled {
+    width: auto;
+    height: 2.375rem;
+    gap: 0.4rem;
+    padding: 0 1rem;
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--accent-contrast);
+    font: inherit;
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+  }
+  .save.labeled svg {
+    width: 15px;
+    height: 15px;
+  }
+  .save.labeled:hover:not(:disabled) {
+    border-color: var(--accent-hover);
+    background: var(--accent-hover);
+    color: var(--accent-contrast);
+  }
+  .save.labeled.quiet {
+    border-color: var(--line);
+    background: var(--surface);
+    color: var(--ink);
+    font-weight: var(--weight-medium);
+  }
+  .save.labeled.quiet:hover:not(:disabled) {
+    border-color: var(--line-strong);
+    background: var(--surface-2);
+    color: var(--ink);
+  }
+  .save.labeled .on,
+  .save.labeled[aria-pressed='true'] .off {
+    display: none;
+  }
+  .save.labeled[aria-pressed='true'] .on {
+    display: inline;
+  }
+  .save.labeled[aria-pressed='true'] {
+    border-color: var(--line);
+    background: var(--surface);
+    color: var(--accent-ink);
+  }
+  .save.labeled[aria-pressed='true']:hover:not(:disabled) {
+    border-color: var(--line-strong);
+    background: var(--surface-2);
+    color: var(--accent-ink);
   }
   /* A save just landed: the icon does one quick spring. The controller adds the class only
      for the button that was pressed and drops it on animationend, so a page full of saved
