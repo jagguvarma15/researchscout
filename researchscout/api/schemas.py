@@ -377,6 +377,60 @@ class MeUpdate(BaseModel):
     prefs: PrefsEnvelope | None = None
 
 
+class ViewLayout(BaseModel):
+    """How a saved view arranges its list: the two choices that are about the list itself.
+
+    Width and the side rail are about the window and stay with the device; a view that
+    collapsed the rail when applied would be changing something nobody asked it to.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    view: Literal["cards", "table"] | None = None
+    split: Literal["on"] | None = None
+
+    def stored(self) -> dict[str, Any] | None:
+        """The JSON to keep, or None for the plain list."""
+        return self.model_dump(exclude_none=True) or None
+
+
+class SavedViewInfo(BaseModel):
+    id: int
+    name: str
+    # Already reduced to the feed's own parameters; safe to place after "/?".
+    query_string: str
+    layout: ViewLayout | None = None
+    position: int
+    revision: int
+    updated_at: datetime
+
+
+class SavedViewList(BaseModel):
+    items: list[SavedViewInfo]
+    # How many an account may keep, so the menu can say so without hard-coding it.
+    limit: int
+
+
+class SavedViewCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    query_string: str = Field(default="", max_length=2000)
+    layout: ViewLayout | None = None
+
+
+class SavedViewUpdate(BaseModel):
+    """A partial update made against ``revision``; only the fields present are applied.
+
+    ``layout: null`` is a change (back to the plain list), which is why presence and not
+    the value decides what is applied.
+    """
+
+    revision: int = Field(ge=1)
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    query_string: str | None = Field(default=None, max_length=2000)
+    layout: ViewLayout | None = None
+    position: int | None = Field(default=None, ge=1)
+
+
 class TermsAcceptance(BaseModel):
     version: str
 
