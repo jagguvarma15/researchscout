@@ -6,6 +6,7 @@ import PaperRow from '../components/PaperRow.astro';
 import SavedControls from '../components/SavedControls.svelte';
 import Base from '../layouts/Base.astro';
 import { catalogMessage, fetchSavedList } from '../lib/api';
+import { revisedSince } from '../lib/versions';
 
 // The library view: status tabs, tag chips, order, search-within, export - all in the
 // URL, server-rendered, so a filtered shelf is shareable like every other list here.
@@ -146,6 +147,11 @@ const filtered = Boolean(status || tag || q);
           {items.map((paper) => (
             <PaperRow paper={paper} saved={true} density="compact">
               <Fragment slot="extra">
+                {/* The paper on the list is no longer the paper that was put there: worth
+                    a second look, which is the whole point of keeping a list. */}
+                {revisedSince(paper, paper.saved_at) && (
+                  <span class="pill reason">Revised since you saved</span>
+                )}
                 <SavedControls
                   client:visible
                   paperId={paper.id}
