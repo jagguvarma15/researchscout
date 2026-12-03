@@ -20,6 +20,7 @@
     { keys: ['/web', '/ai'], does: 'Prefix a question there to search the web or re-ask with AI' },
     { keys: ['Enter'], does: 'Open the highlighted result, or ask Scout' },
     { keys: ['Left', 'Right'], does: 'Turn pages in the PDF reader' },
+    { keys: ['['], does: 'Collapse or expand the side rail' },
     { keys: ['Esc'], does: 'Close whatever is open' },
     { keys: ['?'], does: 'This sheet' },
   ];
