@@ -65,6 +65,10 @@ jobs:
       # Svelte components that never render during SSR, which once put the whole chat
       # surface into production unstyled. This names any missing component and fails.
       - run: node scripts/verify-styles.mjs
+      # What every page loads before it is usable - eager script, render-blocking CSS, the
+      # islands that hydrate on load, the font preload - held to the budget in the script.
+      # Needs no API: it reads the HTML the built server sends for its degraded pages.
+      - run: node scripts/perf-budget.mjs
 
   trivy:
     runs-on: ubuntu-latest
