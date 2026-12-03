@@ -1,11 +1,13 @@
 ---
+import 'katex/dist/katex.min.css';
+
 import { Icon } from 'astro-icon/components';
 import DismissNotice from '../components/DismissNotice.svelte';
 import EmptyState from '../components/EmptyState.astro';
 import FilterSidebar from '../components/FilterSidebar.svelte';
 import Pager from '../components/Pager.astro';
 import PaperList from '../components/PaperList.astro';
-import SaveButton from '../components/SaveButton.svelte';
+import SaveButton from '../components/SaveButton.astro';
 import Telemetry from '../components/Telemetry.svelte';
 import Base from '../layouts/Base.astro';
 import {
@@ -295,7 +297,7 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
                 href={`/papers/${paper.id}`}
                 set:html={renderMathHTML(paper.title)}
               />
-              <SaveButton client:visible paperId={paper.id} saved={true} />
+              <SaveButton paperId={paper.id} saved={true} />
             </li>
           ))}
         </ul>
@@ -345,7 +347,7 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
   <Telemetry client:idle surface={q ? 'search' : 'feed'} enabled={Astro.locals.user !== null} />
   <DismissNotice client:idle />
   <FilterSidebar
-    client:load
+    client:ondemand="[data-open-filters]"
     initial={{
       subjects: subject,
       topics: topicParam,
