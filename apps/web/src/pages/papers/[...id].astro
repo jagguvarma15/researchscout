@@ -15,25 +15,28 @@ import {
   fetchPaper,
   fetchRelated,
   fetchSavedIds,
+  fetchVersions,
   type AiModel,
   type PaperSummary,
 } from '../../lib/api';
 import { renderMathHTML, stripMath } from '../../lib/math';
 import { morphName } from '../../lib/morph';
 import { categoryName } from '../../lib/taxonomy';
+import { arxivIdOf, isRevised, versionTimeline } from '../../lib/versions';
 
 // Rest param, not a plain [id]: canonical ids like doi:10.1145/nnn.mmm contain slashes.
 const id = Astro.params.id ?? '';
 // Every read this page makes is keyed on the id in the URL, so none has to wait for another.
 // They used to run in a chain - the paper, then the whole reading list to answer one yes/no,
 // then the neighborhood and the catalogue - which put three network latencies ahead of the
-// first byte where one will do. For an id that is not stored, the three auxiliary reads
-// come back empty or 404 and are discarded with the rest.
-const [paper, savedResult, related, catalogue] = await Promise.all([
+// first byte where one will do. For an id that is not stored, the auxiliary reads come
+// back empty or 404 and are discarded with the rest.
+const [paper, savedResult, related, catalogue, history] = await Promise.all([
   fetchPaper(id),
   fetchSavedIds(Astro.locals.accessToken),
   fetchRelated(id),
   fetchModels({ paperId: id }),
+  fetchVersions(id),
 ]);
 if (paper === null) {
   Astro.response.status = 404;
@@ -112,6 +115,22 @@ const LEAD_AUTHORS = 6;
 const allAuthors = paper?.authors ?? [];
 const leadAuthors = allAuthors.length > 8 ? allAuthors.slice(0, LEAD_AUTHORS) : allAuthors;
 const moreAuthors = allAuthors.slice(leadAuthors.length);
+
+// The revision history, with a row for each run of versions the corpus never fetched. Empty
+// for a paper whose version was never recorded; such a paper can still be known to have
+// been revised, from its dates, and the card says that much and no more.
+const timeline = paper === null ? [] : versionTimeline(history, arxivIdOf(paper.id));
+const revisedWithoutHistory = paper !== null && timeline.length === 0 && isRevised(paper);
+const revisedDate =
+  paper?.revised_at == null
+    ? ''
+    : new Date(paper.revised_at).toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+        timeZone: 'UTC',
+      });
+const readerVersion = paper?.version ? `v${paper.version}` : '';
 
 const signalPct =
   signalScore === null
@@ -234,6 +253,62 @@ const signalPct =
                 )}
               </dl>
 
+              {timeline.length > 0 && (
+                <section class="card">
+                  <h2 class="card-title">Version history</h2>
+                  <ol class="versions">
+                    {timeline.map((entry) =>
+                      entry.kind === 'seen' ? (
+                        <li>
+                          <span class:list={['vmark', { current: entry.current }]}>{entry.mark}</span>
+                          <span class="vbody">
+                            <span class="vhead">
+                              {entry.date}
+                              {entry.current && ' · current'}
+                            </span>
+                            {entry.notes.map((note) => (
+                              <span class="vnote">{note}</span>
+                            ))}
+                            {/* An older version's note is worth showing only where it
+                                differs from the one the facts card already carries. */}
+                            {entry.comment && !entry.current && entry.comment !== paper.comment && (
+                              <span class="vnote vcomment">{entry.comment}</span>
+                            )}
+                            {entry.url && (
+                              <a href={entry.url} rel="noopener">
+                                View {entry.mark} on arXiv
+                              </a>
+                            )}
+                          </span>
+                        </li>
+                      ) : (
+                        <li>
+                          <span class="vmark gap">{entry.mark}</span>
+                          <span class="vbody">
+                            <span class="vhead">{entry.heading}</span>
+                            {entry.between && <span class="vnote">{entry.between}</span>}
+                            {entry.url && (
+                              <a href={entry.url} rel="noopener">
+                                {entry.linkLabel}
+                              </a>
+                            )}
+                          </span>
+                        </li>
+                      ),
+                    )}
+                  </ol>
+                </section>
+              )}
+              {revisedWithoutHistory && (
+                <section class="card">
+                  <h2 class="card-title">Version history</h2>
+                  <p class="card-note">
+                    {revisedDate ? `Revised ${revisedDate}.` : 'Revised since it was first submitted.'}{' '}
+                    Which version this is was not recorded.
+                  </p>
+                </section>
+              )}
+
               <p class="tags cats">
                 {orderedCategories.map((cat, index) => (
                   <span
@@ -264,7 +339,11 @@ const signalPct =
                 <button class="read-card" type="button" data-open-reader>
                   <span>
                     <span class="read-title">Read the paper</span>
-                    <span class="read-note on-wide">Opens the built-in reader on this page</span>
+                    <span class="read-note on-wide">
+                      {readerVersion
+                        ? `Opens the built-in reader at ${readerVersion}, the latest version fetched`
+                        : 'Opens the built-in reader on this page'}
+                    </span>
                     <span class="read-note on-phone">Opens the PDF in a new tab</span>
                   </span>
                   <Icon name="lucide:chevron-right" aria-hidden="true" />
@@ -527,6 +606,66 @@ const signalPct =
   .signal .val {
     font-weight: var(--weight-semibold);
     font-variant-numeric: tabular-nums;
+  }
+  /* The history reads newest first, the way the question is asked: what is this paper
+     now, and what was it before. A version the corpus never fetched keeps its place with
+     a dashed mark, so the list never implies it knows more than it does. */
+  .versions {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    margin: 0.7rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .versions li {
+    display: flex;
+    gap: 0.7rem;
+  }
+  .vmark {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.9rem;
+    height: 1.4rem;
+    padding: 0 0.35rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-full);
+    background: var(--surface-2);
+    color: var(--ink);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .vmark.current {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--accent-contrast);
+  }
+  .vmark.gap {
+    border-style: dashed;
+    border-color: var(--line-strong);
+    background: none;
+    color: var(--muted);
+  }
+  .vbody {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    font-size: 0.8125rem;
+  }
+  .vhead {
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+  }
+  .vnote {
+    color: var(--muted);
+  }
+  .vcomment {
+    font-style: italic;
+    overflow-wrap: anywhere;
   }
   .facts {
     display: grid;
