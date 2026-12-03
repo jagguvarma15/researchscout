@@ -1,6 +1,7 @@
 // Probe the layout preferences against the built site: the controls that are plain markup,
-// the presets in the settings drawer, and the round trip through the account - a choice
-// made in one browser must be what a second browser paints first. None of this shows in a
+// the presets in the settings drawer, the round trip through the account - a choice made
+// in one browser must be what a second browser paints first - and the preview pane:
+// selecting, the keyboard, the address, and titles staying links where there is no pane. None of this shows in a
 // screenshot of a page at rest.
 //
 // Run after `pnpm build`, with the API up (the feed needs rows, the sync needs an account):
@@ -216,6 +217,139 @@ async function probeControls(browser) {
   return stored;
 }
 
+async function probeSplit(browser) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  await page.goto(FEED, { waitUntil: 'load' });
+  await clearAccountPrefs(page);
+
+  const state = () =>
+    page.evaluate(() => ({
+      split: document.documentElement.dataset.split ?? null,
+      pane: getComputedStyle(document.querySelector('[data-preview-pane]')).display,
+      current: document.querySelector('li[aria-current="true"]')?.dataset.paperId ?? null,
+      shown: document.querySelector('[data-preview-of]')?.dataset.previewOf ?? null,
+      param: new URL(location.href).searchParams.get('p'),
+      path: location.pathname,
+    }));
+  const ids = await page.evaluate(() =>
+    [...document.querySelectorAll('ul[data-views] li[data-paper-id]')].map((row) => row.dataset.paperId),
+  );
+
+  // Off: the pane takes no room and a title is a link.
+  const before = await state();
+  record('with the split view off there is no pane', before.pane === 'none' && before.current === null);
+
+  await page.locator('[data-toggle-split]').click();
+  const opened = await settled(state, (value) => value.shown !== null);
+  record(
+    'the Preview button opens the pane on the first paper, without writing the address',
+    opened.split === 'on' && opened.pane === 'block' && opened.shown === ids[0] &&
+      opened.current === ids[0] && opened.param === null,
+    JSON.stringify(opened),
+  );
+
+  // A press on a title selects instead of navigating.
+  await page.locator('ul[data-views] li[data-paper-id] a.title').nth(2).click();
+  const picked = await settled(state, (value) => value.shown === ids[2]);
+  record(
+    'a press on a title previews that paper and stays on the list',
+    picked.shown === ids[2] && picked.current === ids[2] && picked.param === ids[2] && picked.path === '/',
+    JSON.stringify(picked),
+  );
+
+  // What the pane shows came from the server with its math typeset and its actions wired.
+  const inside = await page.evaluate(() => {
+    const pane = document.querySelector('[data-preview-pane]');
+    return {
+      title: (pane.querySelector('.pv-title')?.textContent ?? '').trim().length > 0,
+      abstract: (pane.querySelector('.pv-abstract')?.textContent ?? '').trim().length > 40,
+      open: pane.querySelector('a.btn-primary')?.getAttribute('href') ?? null,
+      titleFont: getComputedStyle(pane.querySelector('.pv-title')).fontFamily,
+    };
+  });
+  record(
+    'the pane holds the title, the abstract and a link to the full page, styled',
+    inside.title && inside.abstract && inside.open === `/papers/${ids[2]}` &&
+      /Newsreader/i.test(inside.titleFont),
+    JSON.stringify(inside),
+  );
+
+  // Saving in the pane saves the row too: they are the same paper.
+  await page.locator('[data-preview-pane] button[data-save]').click();
+  const savedBoth = await settled(
+    () =>
+      page.evaluate(
+        (id) =>
+          [...document.querySelectorAll('button[data-save]')]
+            .filter((button) => button.dataset.save === id)
+            .map((button) => button.getAttribute('aria-pressed')),
+        ids[2],
+      ),
+    (value) => value.length === 2 && value.every((pressed) => pressed === 'true'),
+  );
+  record(
+    'saving from the pane marks the row as saved as well',
+    savedBoth.length === 2 && savedBoth.every((pressed) => pressed === 'true'),
+    JSON.stringify(savedBoth),
+  );
+  await page.locator('[data-preview-pane] button[data-save]').click();
+  await settled(
+    () => page.evaluate(() => document.querySelector('[data-preview-pane] button[data-save]')?.getAttribute('aria-pressed')),
+    (value) => value === 'false',
+  );
+
+  await page.locator('main').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('j');
+  const down = await settled(state, (value) => value.shown === ids[3]);
+  await page.keyboard.press('k');
+  await page.keyboard.press('k');
+  const up = await settled(state, (value) => value.shown === ids[1]);
+  record(
+    'j and k walk the list',
+    down.shown === ids[3] && up.shown === ids[1] && up.param === ids[1],
+    `${down.shown} then ${up.shown}`,
+  );
+
+  // The address brings the same paper back on a reload.
+  await page.reload({ waitUntil: 'load' });
+  const reloaded = await settled(state, (value) => value.shown !== null);
+  record('a reload comes back to the previewed paper', reloaded.shown === ids[1], JSON.stringify(reloaded));
+
+  await page.keyboard.press('Escape');
+  const closed = await settled(state, (value) => value.current === null);
+  record(
+    'Escape closes the preview and clears the address',
+    closed.current === null && closed.shown === null && closed.param === null,
+    JSON.stringify(closed),
+  );
+
+  await page.keyboard.press('j');
+  await settled(state, (value) => value.shown === ids[0]);
+  await page.keyboard.press('Enter');
+  await page.waitForURL(/\/papers\//, { timeout: 8000 }).catch(() => {});
+  record(
+    'Enter opens the selected paper in full',
+    new URL(page.url()).pathname === `/papers/${ids[0]}`,
+    page.url(),
+  );
+
+  // Below 80rem the stored choice changes nothing: a title is a link again.
+  await page.setViewportSize({ width: 1180, height: 900 });
+  await page.goto(FEED, { waitUntil: 'load' });
+  const narrow = await state();
+  await page.locator('ul[data-views] li[data-paper-id] a.title').first().click();
+  await page.waitForURL(/\/papers\//, { timeout: 8000 }).catch(() => {});
+  record(
+    'below 80rem there is no pane and a title opens the paper page',
+    narrow.pane === 'none' && narrow.current === null && new URL(page.url()).pathname.startsWith('/papers/'),
+    `pane ${narrow.pane}, landed on ${new URL(page.url()).pathname}`,
+  );
+
+  await clearAccountPrefs(page);
+  await context.close();
+}
+
 async function probeSecondDevice(browser, expected) {
   // A browser that has never seen the site: no stored preferences at all.
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -244,6 +378,7 @@ try {
   browser = await chromium.launch();
   const stored = await probeControls(browser);
   await probeSecondDevice(browser, stored);
+  await probeSplit(browser);
 } catch (error) {
   record('probe run', false, error instanceof Error ? error.message : String(error));
 } finally {
