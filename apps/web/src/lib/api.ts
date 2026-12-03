@@ -373,6 +373,9 @@ export interface Account {
   email: string | null;
   display_name: string | null;
   avatar: string | null;
+  /* The account's copy of the appearance and layout envelope (lib/prefs.ts). Optional:
+     an API from before the field existed leaves it out. */
+  prefs?: unknown;
   terms_required: string;
   terms_accepted_version: string | null;
   terms_accepted: boolean;
