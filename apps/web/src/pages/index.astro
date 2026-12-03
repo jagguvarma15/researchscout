@@ -8,7 +8,14 @@ import PaperList from '../components/PaperList.astro';
 import SaveButton from '../components/SaveButton.svelte';
 import Telemetry from '../components/Telemetry.svelte';
 import Base from '../layouts/Base.astro';
-import { catalogMessage, fetchPapers, fetchSaved, fetchSavedFilters, PAGE_SIZE } from '../lib/api';
+import {
+  catalogMessage,
+  fetchPapers,
+  fetchSavedFilters,
+  fetchSavedIds,
+  fetchSavedList,
+  PAGE_SIZE,
+} from '../lib/api';
 import { renderMathHTML } from '../lib/math';
 import { pageLink } from '../lib/paging';
 import { FEED_DEFAULTS_COOKIE, parseFeedDefaults } from '../lib/prefs';
@@ -151,34 +158,44 @@ function describeSaved(query: string): string {
 // first byte of the page, which is two full API latencies spent waiting for answers that do
 // not depend on each other. Dismissals are the third: the feed endpoint applies them itself
 // now, so the page neither fetches nor reasons about them.
-const [result, savedResult, savedFilters] = await Promise.all([
-  fetchPapers({
-    q,
-    days,
-    year,
-    month,
-    author,
-    venue,
-    minCitations,
-    sort,
-    category,
-    subject,
-    topic,
-    keyword,
-    page,
-  }),
-  fetchSaved(Astro.locals.accessToken),
+const token = Astro.locals.accessToken;
+const [result, savedIdResult, previewResult, savedFilters] = await Promise.all([
+  // With the reader's token: the API leaves their dismissed papers out of the feed, and it
+  // can only do that when it knows who is asking.
+  fetchPapers(
+    {
+      q,
+      days,
+      year,
+      month,
+      author,
+      venue,
+      minCitations,
+      sort,
+      category,
+      subject,
+      topic,
+      keyword,
+      page,
+    },
+    token,
+  ),
+  // The id set lights the save buttons; the preview strip needs five rows. Together they
+  // replace a read of the entire library, abstracts and all, on every feed render.
+  fetchSavedIds(token),
+  fetchSavedList({ limit: 5 }, token),
   // Only worth asking on a bare feed: with filters already in the URL there is nothing to
   // resume to.
-  Astro.url.search ? Promise.resolve(null) : fetchSavedFilters(Astro.locals.accessToken),
+  Astro.url.search ? Promise.resolve(null) : fetchSavedFilters(token),
 ]);
 // The reading-list preview is auxiliary: when its read fails the preview simply stays off,
 // while the main list's failure below is reported in full.
-const savedPapers = savedResult.ok ? savedResult.data : [];
+const savedPapers = previewResult.ok ? previewResult.data.items : [];
 const items = result.ok ? result.data.items : null;
 const total = result.ok ? result.data.total : null;
 
-const savedIds = new Set(savedPapers.map((p) => p.id));
+// An API older than the ids route answers 404 there; the preview rows still light their own.
+const savedIds = new Set(savedIdResult.ok ? savedIdResult.data : savedPapers.map((p) => p.id));
 
 // Feed position per paper id for impression telemetry (stable across the day groups).
 const rankOf = new Map((items ?? []).map((paper, index) => [paper.id, index]));
