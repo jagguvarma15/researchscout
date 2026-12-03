@@ -30,6 +30,7 @@ serve_app = typer.Typer(help="Run ResearchScout services.", no_args_is_help=True
 eval_app = typer.Typer(help="Evaluate retrieval quality and embedding speed.", no_args_is_help=True)
 stream_app = typer.Typer(help="Run and observe the streaming pipeline.", no_args_is_help=True)
 retention_app = typer.Typer(help="The rolling corpus window.", no_args_is_help=True)
+versions_app = typer.Typer(help="Paper revision history.", no_args_is_help=True)
 app.add_typer(sources_app, name="sources")
 app.add_typer(db_app, name="db")
 app.add_typer(signals_app, name="signals")
@@ -38,6 +39,7 @@ app.add_typer(serve_app, name="serve")
 app.add_typer(eval_app, name="eval")
 app.add_typer(stream_app, name="stream")
 app.add_typer(retention_app, name="retention")
+app.add_typer(versions_app, name="versions")
 
 
 @app.command()
@@ -131,6 +133,24 @@ def retention_purge(
         f"cutoff {cutoff.isoformat(timespec='minutes')}: {verb} {summary.papers} paper(s), "
         f"{summary.digests} digest(s); kept {summary.exempt} saved paper(s)",
         fg=typer.colors.GREEN,
+    )
+
+
+@versions_app.command("backfill")
+def versions_backfill() -> None:
+    """Fill paper versions from the raw arXiv payloads still retained (no network).
+
+    Reaches back only as far as raw payloads are kept; older papers stay without a version
+    number until they are fetched again. Safe to run more than once.
+    """
+    from researchscout.store.db import session_scope
+    from researchscout.store.versions import backfill_versions
+
+    with session_scope() as session:
+        summary = backfill_versions(session)
+    typer.echo(
+        f"payloads={summary.payloads} papers={summary.papers} "
+        f"versions_added={summary.versions} not_in_corpus={summary.unknown}"
     )
 
 
