@@ -1,0 +1,92 @@
+---
+// The list / cards / table switch for a paper list's toolbar. Plain markup: the pressed
+// look is CSS keyed on html[data-view], which the pre-paint script sets before the first
+// frame, so the right button is lit on arrival with no script. lib/layout-controller.ts
+// handles the press and keeps aria-pressed true to what is painted.
+import { Icon } from 'astro-icon/components';
+---
+
+<div class="view-switch" role="group" aria-label="View">
+  <button type="button" data-set-view="list" aria-pressed="true" title="List view">
+    <Icon name="lucide:list" aria-hidden="true" />
+    <span>List</span>
+  </button>
+  <button type="button" data-set-view="cards" aria-pressed="false" title="Cards view">
+    <Icon name="lucide:layout-grid" aria-hidden="true" />
+    <span>Cards</span>
+  </button>
+  <button type="button" data-set-view="table" aria-pressed="false" title="Table view">
+    <Icon name="lucide:rows-3" aria-hidden="true" />
+    <span>Table</span>
+  </button>
+</div>
+
+<style>
+  .view-switch {
+    display: inline-flex;
+    flex-shrink: 0;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-full);
+    background: var(--surface);
+  }
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    height: 1.9rem;
+    padding: 0 0.7rem;
+    border: 0;
+    border-radius: var(--radius-full);
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.8125rem;
+    font-weight: var(--weight-medium);
+    cursor: pointer;
+    transition:
+      background-color var(--dur-fast) var(--ease-out),
+      color var(--dur-fast) var(--ease-out);
+  }
+  button:hover {
+    color: var(--ink);
+  }
+  button :global(svg) {
+    width: 0.95rem;
+    height: 0.95rem;
+  }
+  /* Lit from the html attribute, not from aria-pressed: the attribute is there before
+     any script runs, and a soft navigation brings fresh markup that says "list". */
+  :global(html:not([data-view])) button[data-set-view='list'],
+  :global(html[data-view='cards']) button[data-set-view='cards'],
+  :global(html[data-view='table']) button[data-set-view='table'] {
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+  }
+  /* The table needs width it does not have below 48rem, where it falls back to the list:
+     the option goes, and a stored table choice lights List. */
+  @media (max-width: 47.99rem) {
+    button[data-set-view='table'] {
+      display: none;
+    }
+    :global(html[data-view='table']) button[data-set-view='list'] {
+      background: var(--accent-soft);
+      color: var(--accent-ink);
+    }
+  }
+  /* Icons only on a phone: three labelled pills would crowd the toolbar off the line. */
+  @media (max-width: 40rem) {
+    button {
+      padding: 0 0.6rem;
+    }
+    button span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+</style>
