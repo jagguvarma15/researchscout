@@ -87,11 +87,14 @@ def list_saved(
     tag: str | None = None,
     query: str | None = None,
     sort: str = "saved",
+    limit: int | None = None,
 ) -> list[SavedEntry]:
     """A user's reading list with its library fields, filtered and ordered.
 
     ``sort`` is saved (recency of the save, the default), published, or title. The text
     filter is a plain substring over titles - a library is tens of rows, not a corpus.
+    ``limit`` keeps only the first rows of that order: the feed's preview strip shows five,
+    and should not pay for hydrating the rest.
     """
     stmt = (
         select(SavedPaperRow, PaperRow.title, PaperRow.published_at)
@@ -111,6 +114,8 @@ def list_saved(
         stmt = stmt.order_by(PaperRow.title.asc())
     else:
         stmt = stmt.order_by(SavedPaperRow.saved_at.desc())
+    if limit is not None:
+        stmt = stmt.limit(limit)
     rows = session.execute(stmt).all()
     papers = get_papers(session, [row.SavedPaperRow.paper_id for row in rows])
     entries: list[SavedEntry] = []
