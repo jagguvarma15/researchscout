@@ -9,6 +9,7 @@ import Pager from '../components/Pager.astro';
 import PaperList from '../components/PaperList.astro';
 import SplitView from '../components/SplitView.astro';
 import ViewSwitch from '../components/ViewSwitch.astro';
+import ViewsMenu from '../components/ViewsMenu.svelte';
 import SaveButton from '../components/SaveButton.astro';
 import Telemetry from '../components/Telemetry.svelte';
 import Base from '../layouts/Base.astro';
@@ -18,12 +19,14 @@ import {
   fetchSavedFilters,
   fetchSavedIds,
   fetchSavedList,
+  fetchViews,
   PAGE_SIZE,
 } from '../lib/api';
 import { renderMathHTML } from '../lib/math';
 import { pageLink } from '../lib/paging';
 import { FEED_DEFAULTS_COOKIE, parseFeedDefaults } from '../lib/prefs';
 import { subjectLabel, TOPICS, topicLabel } from '../lib/taxonomy';
+import { describeQuery, findView, parseViewId, viewQuery } from '../lib/views';
 
 const params = Astro.url.searchParams;
 const q = params.get('q') ?? '';
@@ -61,7 +64,10 @@ const DEFAULT_DAYS = '7';
 // suppresses the merge. Nothing redirects, so every state stays reachable (same stance as
 // the saved-filters offer further down). The 'all' window is internal only: the API takes
 // numeric days or none, so it becomes "no window" here and is never sent or linked.
-const FILTER_PARAMS = ['q', 'days', 'year', 'month', 'author', 'venue', 'min_citations', 'revised', 'sort', 'category', 'subject', 'topic', 'keyword'];
+// A saved view counts as asking for something even when it holds no filters at all: the
+// view that is "the plain last week" must open as exactly that, not as the cookie's idea
+// of the front page.
+const FILTER_PARAMS = ['q', 'days', 'year', 'month', 'author', 'venue', 'min_citations', 'revised', 'sort', 'category', 'subject', 'topic', 'keyword', 'view'];
 const defaults = FILTER_PARAMS.some((name) => params.has(name))
   ? null
   : parseFeedDefaults(Astro.cookies.get(FEED_DEFAULTS_COOKIE)?.value);
@@ -147,27 +153,32 @@ const activeCount = chips.length - (q ? 1 : 0);
 // Offered, never applied automatically. A bare "/" that redirected to the saved filters would
 // be a trap: pressing back lands on "/", which redirects again, so the unfiltered feed becomes
 // unreachable. One link costs a click and surprises nobody.
+// Described in the words the saved views menu uses for the same thing.
 function describeSaved(query: string): string {
-  const saved = new URLSearchParams(query);
-  const parts = [
-    ...saved.getAll('subject').map(subjectLabel),
-    ...saved.getAll('topic').map(topicLabel),
-    ...saved.getAll('category'),
-  ];
-  const days = saved.get('days');
-  if (days) parts.push(`last ${days} days`);
-  if (saved.get('year')) parts.push(saved.get('year') as string);
-  if (saved.get('author')) parts.push(`author: ${saved.get('author')}`);
-  if (saved.get('revised') === '1') parts.push('revised');
-  return parts.slice(0, 4).join(', ') || 'your filters';
+  return describeQuery(query).slice(0, 4).join(', ');
 }
+
+// What a view saved from this page would hold: the filters as rendered. When the cookie
+// defaults shaped the page they are spelled out, because the view's own address suppresses
+// them (see FILTER_PARAMS) and has to carry what the reader was looking at. The one thing
+// that cannot be carried is the "all time" window, which has no URL form.
+const viewedQuery = viewQuery(
+  defaults
+    ? new URLSearchParams([
+        ...(defaults.sort && defaults.sort !== 'newest' ? [['sort', defaults.sort]] : []),
+        ...(defaults.days && defaults.days !== 'all' ? [['days', defaults.days]] : []),
+        ...(defaults.topic ? [['topic', defaults.topic]] : []),
+      ])
+    : params,
+);
+const signedIn = Astro.locals.user !== null;
 
 // Together rather than one after the other. These were three serial round trips before the
 // first byte of the page, which is two full API latencies spent waiting for answers that do
 // not depend on each other. Dismissals are the third: the feed endpoint applies them itself
 // now, so the page neither fetches nor reasons about them.
 const token = Astro.locals.accessToken;
-const [result, savedIdResult, previewResult, savedFilters] = await Promise.all([
+const [result, savedIdResult, previewResult, savedFilters, viewsResult] = await Promise.all([
   // With the reader's token: the API leaves their dismissed papers out of the feed, and it
   // can only do that when it knows who is asking.
   fetchPapers(
@@ -196,7 +207,13 @@ const [result, savedIdResult, previewResult, savedFilters] = await Promise.all([
   // Only worth asking on a bare feed: with filters already in the URL there is nothing to
   // resume to.
   Astro.url.search ? Promise.resolve(null) : fetchSavedFilters(token),
+  // The saved views menu opens without a request of its own because the list rides here.
+  signedIn ? fetchViews(token) : Promise.resolve(null),
 ]);
+// No menu when the read failed: an account's views are not something to guess at, and a
+// menu that could only save into the void is worse than none.
+const savedViews = viewsResult?.ok ? viewsResult.data : null;
+const openView = savedViews ? findView(savedViews.items, parseViewId(params.get('view'))) : null;
 // The reading-list preview is auxiliary: when its read fails the preview simply stays off,
 // while the main list's failure below is reported in full.
 const savedPapers = previewResult.ok ? previewResult.data.items : [];
@@ -220,12 +237,23 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
 ---
 
 <Base>
-  <div class="toolbar">
+  <div class:list={['toolbar', { 'named-view': openView !== null }]}>
     <button class="btn btn-ghost" type="button" data-open-filters aria-haspopup="dialog">
       <Icon name="lucide:sliders-horizontal" aria-hidden="true" />
       Filters
       {activeCount > 0 && <span class="filter-count">{activeCount}</span>}
     </button>
+    {
+      savedViews && (
+        <ViewsMenu
+          client:ondemand
+          views={savedViews.items}
+          limit={savedViews.limit}
+          activeId={openView?.id ?? null}
+          query={viewedQuery}
+        />
+      )
+    }
     <div class="kind-quick" role="group" aria-label="Filter by technique">
       {
         TOPICS.map((option) => (
@@ -456,6 +484,24 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
   @media (min-width: 40.01rem) {
     .toolbar-total + :global(.view-switch) {
       margin-left: 0;
+    }
+  }
+  /* A named view makes the row longer than a laptop is wide: "View: RL radar" is twice the
+     bare "Views". Rather than drop the switch to a line of its own, it goes to icons the
+     way it already does on a phone; its buttons keep their names and their tooltips. A
+     media query, not a container query - containment on the toolbar would make it a
+     stacking context and trap the views menu under the sticky day headings. */
+  @media (min-width: 40.01rem) and (max-width: 89.99rem) {
+    .toolbar.named-view :global(.view-switch button) {
+      padding: 0 0.6rem;
+    }
+    .toolbar.named-view :global(.view-switch button span) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
     }
   }
   /* Above the chips because it is an offer rather than a state: nothing is filtered yet. */
