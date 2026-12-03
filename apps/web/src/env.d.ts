@@ -16,5 +16,9 @@ declare namespace App {
     // The private-site gate's one truthful answer: true when the session has redeemed the
     // entry code, and always true while the gate is off.
     approved: boolean;
+    // The signed-in account, already on its way: the middleware starts the read before the
+    // page renders so the layout does not wait a second network latency for it. Resolves
+    // null when nobody is signed in or the read fails; never rejects.
+    account: Promise<import('./lib/api').Account | null>;
   }
 }
