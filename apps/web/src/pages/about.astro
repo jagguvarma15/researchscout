@@ -6,8 +6,8 @@ import { fetchSources, fetchSystemStatus } from '../lib/api';
 // The table is served from the live source registry, so this page states what is actually
 // running rather than what was true when the copy was written. The status section reads the
 // same self-reporting endpoint deploy-verify does.
-const sources = await fetchSources();
-const status = await fetchSystemStatus();
+// Neither read depends on the other, so they travel together.
+const [sources, status] = await Promise.all([fetchSources(), fetchSystemStatus()]);
 const REPO_URL = 'https://github.com/jagguvarma15/researchscout';
 
 function hoursAgo(iso: string | null): string {
