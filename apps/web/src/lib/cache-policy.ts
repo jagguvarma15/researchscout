@@ -8,9 +8,11 @@ export const PRIVATE_CACHE = 'private, no-store';
 // A signed-in reader's catalogue pages, held by their own browser for a few seconds. The
 // client router prefetches a link on hover and fetches it again on click; under no-store the
 // first render was thrown away and the page was built twice for every navigation. Fifteen
-// seconds is long enough for the click to reuse the hover, and short enough that the one
-// personal thing on these pages - the name and avatar in the header - cannot read as stale
-// for longer than it takes to notice.
+// seconds is long enough for the click to reuse the hover, and short enough that what is
+// personal on these pages cannot read as stale for longer than it takes to notice: the name
+// and avatar in the header, and the save buttons on a paper or a digest issue. The buttons
+// have a second guard - lib/save-controller.ts repaints any button whose paper was toggled
+// in the last thirty seconds, so a held copy never shows a fresh save as unsaved.
 export const PRIVATE_BRIEF_CACHE = 'private, max-age=15';
 
 const PERSONAL_PATHS = ['/profile', '/saved', '/for-you', '/login', '/callback', '/logout'];
@@ -18,11 +20,7 @@ const PERSONAL_PATHS = ['/profile', '/saved', '/for-you', '/login', '/callback',
 // The public catalogue: the same content for every reader apart from the shell around it.
 // The feed and search are deliberately absent - the feed applies the reader's dismissals,
 // and both change with every filter, so a held copy would be wrong more often than useful.
-const CATALOGUE_PATHS = ['/topics', '/models', '/benchmarks', '/trends', '/about'];
-// Pages that draw the reader's own save state stay out: a paper saved a moment ago would
-// read as unsaved on a quick return. That leaves the digest archive in and its issues out,
-// and every paper page out, until the save buttons reconcile themselves after a navigation.
-const CATALOGUE_EXACT = ['/digests'];
+const CATALOGUE_PATHS = ['/topics', '/digests', '/models', '/benchmarks', '/trends', '/about', '/papers'];
 
 function under(path: string, prefixes: readonly string[]): boolean {
   return prefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
@@ -50,8 +48,7 @@ export function cachePolicy(request: {
   if (!signedIn) return { cacheControl: PUBLIC_CACHE, varyCookie: true };
   // Only a successful read of a catalogue page is worth holding; an error page, a redirect
   // or the answer to a POST must be asked for again.
-  const catalogue = under(path, CATALOGUE_PATHS) || CATALOGUE_EXACT.includes(path);
-  const reusable = method === 'GET' && status === 200 && catalogue;
+  const reusable = method === 'GET' && status === 200 && under(path, CATALOGUE_PATHS);
   return reusable
     ? { cacheControl: PRIVATE_BRIEF_CACHE, varyCookie: true }
     : { cacheControl: PRIVATE_CACHE, varyCookie: false };
