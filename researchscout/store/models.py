@@ -400,6 +400,27 @@ class AccountFilterRow(Base):
     saved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class SavedViewRow(Base):
+    """A named feed view: the query string plus how the list was arranged.
+
+    The name's uniqueness (per account, ignoring case) is an expression index from migration
+    0039 and so is not declared here. ``layout`` is NULL for the plain list.
+    """
+
+    __tablename__ = "saved_views"
+    __table_args__ = (Index("ix_saved_views_user_position", "user_sub", "position"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_sub: Mapped[str] = mapped_column(ForeignKey("users.sub", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(60))
+    query_string: Mapped[str] = mapped_column(String(2000), server_default="")
+    layout: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    position: Mapped[int] = mapped_column(Integer)
+    revision: Mapped[int] = mapped_column(Integer, server_default="1")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class SignalRow(Base):
     __tablename__ = "signals"
     __table_args__ = (Index("ix_signals_paper_type_time", "paper_id", "type", "observed_at"),)
