@@ -32,11 +32,17 @@ const VERBOSE = process.argv.includes('--verbose');
 // Budgets in gzip kB. Set a little above what the build measures today, so they catch a
 // regression rather than record an aspiration: raise one only with a reason in the commit.
 const BUDGETS = {
-  // Measured 45.1, and 47.5 when a Sentry DSN is built in (the loader, not the SDK): the
-  // Svelte runtime, the omnibox, the rail, the theme toggle, the router.
+  // Measured 48.6, and 48.9 when a Sentry DSN is built in (the loader, not the SDK): the
+  // Svelte runtime, the omnibox, the rail, the theme toggle, the router, and the layout and
+  // preference modules. The preview pane's own code is not in this number: it is fetched
+  // only when the pane is on screen.
   eagerJs: 50,
-  // Measured 19.9 on the feed (layout + math + the feed's own), 9.8 on a page without math.
-  blockingCss: 22,
+  // Measured 22.7 on the feed (layout + math + the feed's own), 10.5 on a page without
+  // math. Raised from 22 when the feed gained its cards and table arrangements and the
+  // split view: those are chosen before first paint, so their rules have to be in the
+  // blocking sheet or the page would re-arrange itself as a later sheet arrived. What the
+  // pane holds is styled by a sheet that loads with the pane.
+  blockingCss: 24,
   // Omnibox, theme toggle, rail - plus the terms dialog for a reader who still owes it.
   eagerIslands: 4,
 };
