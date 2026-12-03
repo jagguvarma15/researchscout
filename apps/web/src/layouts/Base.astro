@@ -23,6 +23,7 @@ import TermsGate from '../components/TermsGate.svelte';
 import ThemeToggle from '../components/ThemeToggle.svelte';
 import { type Account } from '../lib/api';
 import { ownerTag } from '../lib/owner';
+import { accountPrefsAttribute } from '../lib/prefs';
 import { THEME_SCRIPT } from '../lib/theme-script.js';
 
 // CSS anchors. Astro's client build deletes the styles of Svelte components that never
@@ -78,13 +79,18 @@ const termsOutstanding = account !== null && !account.terms_accepted;
 // Stamped on <html> so client-side storage (the Scout transcript) can scope itself to the
 // signed-in account without ever seeing the sub; signed-out renders carry no tag.
 const owner = ownerTag(user?.sub);
+// The account's copy of the appearance and layout choices, for the pre-paint script to
+// adopt when it is newer than this browser's - which is how a second device opens the way
+// the first was left. Present on every signed-in page, absent on a signed-out one; its
+// presence is also how lib/prefs-sync.ts knows there is an account to send changes to.
+const accountPrefs = account ? accountPrefsAttribute(account.prefs) : undefined;
 // When this page was built. A public page can be served from the edge cache long after, and
 // the banner below is how the reader finds out.
 const renderedAt = new Date().toISOString();
 ---
 
 <!doctype html>
-<html lang="en" data-owner={owner || undefined}>
+<html lang="en" data-owner={owner || undefined} data-account-prefs={accountPrefs}>
   <head>
     <meta charset="utf-8" />
     {/* viewport-fit=cover hands over the safe-area insets on notched phones; the overlays
@@ -112,12 +118,16 @@ const renderedAt = new Date().toISOString();
       // Bundled, not inline: neither needs a pre-paint guarantee, so both stay out of
       // the hashed inline script. Module scripts run once per full load; the document
       // listeners inside survive every swap.
+      import { initLayoutController } from '../lib/layout-controller';
       import { initNavDirection } from '../lib/nav-direction';
+      import { initPrefsSync } from '../lib/prefs-sync';
       import { initSaveController } from '../lib/save-controller';
       import { initErrorReporting } from '../lib/sentry-client';
 
       initNavDirection();
       initSaveController();
+      initLayoutController();
+      initPrefsSync();
       initErrorReporting();
     </script>
   </head>
@@ -354,6 +364,17 @@ const renderedAt = new Date().toISOString();
   .site-footer .container {
     padding-right: calc(var(--gutter) + var(--rail-width));
   }
+  /* Focused width: the reader's choice of a centered reading column instead of the wide,
+     left-anchored page. The column is centered in the space beside the rail - the padding
+     on each side is half of what is left after the column and the rail, never less than
+     the gutter - so it stays put when the rail collapses and re-centers when it does. */
+  :global(html[data-width='focused']) main,
+  :global(html[data-width='focused']) .site-footer .container {
+    --focus-pad: max(var(--gutter), calc((100% - var(--rail-width) - var(--focus-width)) / 2));
+    max-width: none;
+    padding-left: var(--focus-pad);
+    padding-right: calc(var(--focus-pad) + var(--rail-width));
+  }
   .site-footer {
     border-top: 1px solid var(--line);
     color: var(--muted);
@@ -403,6 +424,11 @@ const renderedAt = new Date().toISOString();
     main,
     .site-footer .container {
       padding-right: var(--gutter);
+    }
+    :global(html[data-width='focused']) main,
+    :global(html[data-width='focused']) .site-footer .container {
+      --focus-pad: max(var(--gutter), calc((100% - var(--focus-width)) / 2));
+      padding-right: var(--focus-pad);
     }
     .site-nav .rail-trigger {
       display: inline-flex;
