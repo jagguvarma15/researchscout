@@ -1,8 +1,14 @@
 ---
 import '@fontsource-variable/inter/index.css';
 import '@fontsource-variable/newsreader/opsz.css';
-import 'katex/dist/katex.min.css';
 import '../styles/global.css';
+
+// The two files a first paint actually needs, asked for in the head. Left to the
+// stylesheet, a font is only discovered after the CSS has been parsed and something on
+// the page has been laid out in it, which is a round trip later than it has to be. The
+// ?url import resolves to the same hashed file the @font-face rule points at.
+import interLatin from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url';
+import newsreaderLatin from '@fontsource-variable/newsreader/files/newsreader-latin-opsz-normal.woff2?url';
 
 import { ClientRouter } from 'astro:transitions';
 import { Icon } from 'astro-icon/components';
@@ -53,9 +59,13 @@ interface Props {
      down so the shell does not ask the API a second time. undefined means "not fetched",
      so a page can also hand over an explicit null. */
   account?: Account | null;
+  /* Set by the pages that set their headings or body in the serif face (a paper, the
+     digests), so its file is preloaded there and nowhere else: it is the larger of the
+     two, and a page that never uses it should not fetch it. */
+  serif?: boolean;
 }
 
-const { title, account: accountFromPage } = Astro.props;
+const { title, account: accountFromPage, serif = false } = Astro.props;
 const pageTitle = title ? `${title} — ResearchScout` : 'ResearchScout';
 
 const user = Astro.locals.user;
@@ -89,6 +99,10 @@ const renderedAt = new Date().toISOString();
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>{pageTitle}</title>
+    {/* crossorigin is required even same-origin: fonts are always fetched in CORS mode,
+        and a preload without it is fetched a second time. */}
+    <link rel="preload" as="font" type="font/woff2" href={interLatin} crossorigin />
+    {serif && <link rel="preload" as="font" type="font/woff2" href={newsreaderLatin} crossorigin />}
     <script is:inline set:html={THEME_SCRIPT} />
     {/* Navigation swaps the page rather than reloading the document, so the header, the rail
         and the theme stay put instead of flashing white between every click. The reader
@@ -99,9 +113,11 @@ const renderedAt = new Date().toISOString();
       // the hashed inline script. Module scripts run once per full load; the document
       // listeners inside survive every swap.
       import { initNavDirection } from '../lib/nav-direction';
+      import { initSaveController } from '../lib/save-controller';
       import { initErrorReporting } from '../lib/sentry-client';
 
       initNavDirection();
+      initSaveController();
       initErrorReporting();
     </script>
   </head>
@@ -136,7 +152,7 @@ const renderedAt = new Date().toISOString();
           {
             user ? (
               <AvatarMenu
-                client:load
+                client:ondemand
                 username={account?.display_name || user.username}
                 avatar={account?.avatar ?? null}
               />
@@ -185,8 +201,11 @@ const renderedAt = new Date().toISOString();
     {termsOutstanding && account && <TermsGate client:load version={account.terms_required} />}
     {/* Direct children of body, outside every transition:name wrapper - a name creates a
         stacking context that would trap these fixed overlays under later siblings. */}
-    <SettingsDrawer client:load />
-    <ShortcutsHelp client:load />
+    {/* Neither draws anything until opened, so neither is part of the page's startup:
+        client:ondemand wakes them when the browser is idle, or at the first press on one
+        of their triggers, which it then repeats. */}
+    <SettingsDrawer client:ondemand="[data-open-settings]" />
+    <ShortcutsHelp client:ondemand="[data-open-shortcuts]" />
     {/* The CSS anchors from the frontmatter: server-rendered, hidden, never hydrated.
         AvatarArt joins them because it renders inside AvatarMenu only for signed-in
         accounts that picked one - exactly the sometimes-never-SSR'd shape the pruning
