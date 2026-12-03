@@ -139,7 +139,7 @@ const filterCount = [
 
   <Telemetry client:idle surface="search" enabled={Astro.locals.user !== null} />
   <FilterSidebar
-    client:load
+    client:ondemand="[data-open-filters]"
     initial={{
       subjects: subject,
       topics: topicParam,
