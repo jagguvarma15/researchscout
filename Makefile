@@ -248,6 +248,13 @@ start_managed() {
   fi
   if [ -n "$$port" ]; then
     holder="$$(listeners "$$port")"
+    # The same service started by hand (pnpm dev, scout serve api) is not a conflict: use
+    # it, say so, and leave it out of STARTED so an interrupted start does not stop it.
+    if [ -n "$$holder" ] && ps -o command= -p "$${holder%% *}" 2>/dev/null \
+      | grep -q -- "$$(marker_of "$$name")"; then
+      say "$$name" "already running outside make on :$$port (pid $$holder) - using it; make restart replaces it"
+      return 0
+    fi
     if [ -n "$$holder" ]; then
       say "$$name" "FAILED: port $$port is held by pid $$holder ($$(name_of "$${holder%% *}")), which make did not start - run: make stop"
       return 1
@@ -359,6 +366,9 @@ status_service() {
     status_line "$$name" up "$${port:+:$$port}" "pid $$pid, up $$(uptime_of "$$pid")"
   elif [ -n "$$pid" ]; then
     status_line "$$name" starting ":$$port" "pid $$pid, not listening yet"
+  elif [ -n "$$holder" ] && ps -o command= -p "$${holder%% *}" 2>/dev/null \
+    | grep -q -- "$$(marker_of "$$name")"; then
+    status_line "$$name" up ":$$port" "pid $$holder, up $$(uptime_of "$${holder%% *}"), started outside make"
   elif [ -n "$$holder" ]; then
     status_line "$$name" stray ":$$port" "pid $$holder ($$(name_of "$${holder%% *}")) was not started by make - make stop clears it"
   else
