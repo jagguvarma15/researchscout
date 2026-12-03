@@ -1,10 +1,12 @@
 ---
+import 'katex/dist/katex.min.css';
+
 import { Icon } from 'astro-icon/components';
 import CiteActions from '../../components/CiteActions.svelte';
 import EmptyState from '../../components/EmptyState.astro';
 import PageIntro from '../../components/PageIntro.astro';
 import PdfReader from '../../components/PdfReader.svelte';
-import SaveButton from '../../components/SaveButton.svelte';
+import SaveButton from '../../components/SaveButton.astro';
 import SignalMark from '../../components/SignalMark.astro';
 import Telemetry from '../../components/Telemetry.svelte';
 import Base from '../../layouts/Base.astro';
@@ -101,7 +103,7 @@ const published =
       });
 ---
 
-<Base title={paper ? stripMath(paper.title) : 'Not found'}>
+<Base title={paper ? stripMath(paper.title) : 'Not found'} serif>
   {
     paper === null ? (
       <Fragment>
@@ -116,7 +118,7 @@ const published =
       <article>
         <div class="head">
           <h1 transition:name={morphName('paper-title', paper.id)} set:html={renderMathHTML(paper.title)} />
-          <SaveButton client:load paperId={paper.id} {saved} />
+          <SaveButton paperId={paper.id} {saved} />
         </div>
         <div class="meta-band">
           <span class="pair"><b>Published</b>{published}</span>
