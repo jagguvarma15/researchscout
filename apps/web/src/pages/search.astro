@@ -4,6 +4,8 @@ import EmptyState from '../components/EmptyState.astro';
 import FilterSidebar from '../components/FilterSidebar.svelte';
 import PageIntro from '../components/PageIntro.astro';
 import PaperRow from '../components/PaperRow.astro';
+import PaperTableHead from '../components/PaperTableHead.astro';
+import ViewSwitch from '../components/ViewSwitch.astro';
 import Telemetry from '../components/Telemetry.svelte';
 import Base from '../layouts/Base.astro';
 import { catalogMessage, fetchPapers, fetchSavedIds, type PaperSummary } from '../lib/api';
@@ -100,6 +102,7 @@ const filterCount = [
       <Icon name="lucide:x" aria-hidden="true" />
       Clear search
     </a>
+    <ViewSwitch />
   </div>
 
   {
@@ -118,7 +121,11 @@ const filterCount = [
         action={{ href: '/', label: 'Back to the feed' }}
       />
     ) : (
-      <ul class="feed">
+      <Fragment>
+        <div class="head-gap">
+          <PaperTableHead />
+        </div>
+        <ul class="feed" data-views>
         {items.map((paper, index) => (
           <PaperRow
             paper={paper}
@@ -133,7 +140,8 @@ const filterCount = [
             </Fragment>
           </PaperRow>
         ))}
-      </ul>
+        </ul>
+      </Fragment>
     )
   }
 
@@ -187,6 +195,13 @@ const filterCount = [
     list-style: none;
     margin: 0;
     padding: 0;
+  }
+  /* Room between the toolbar's rule and the table's column names; empty in other views. */
+  .head-gap {
+    padding-top: var(--space-3);
+  }
+  :global(html:not([data-view='table'])) .head-gap {
+    display: none;
   }
   /* The matched query terms, marked the way a highlighter would - which is what they are. */
   .hit {
