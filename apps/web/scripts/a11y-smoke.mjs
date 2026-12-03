@@ -148,6 +148,12 @@ async function auditPage(browser, viewportName, viewport, path, layout = null) {
 async function discoverDetails() {
   const probes = [
     ['/api/papers?limit=1', (body) => body.items?.[0]?.id, (id) => `/papers/${id}`],
+    // A revised paper, whose page carries the version history card.
+    [
+      '/api/papers?revised=true&days=365&limit=1',
+      (body) => body.items?.[0]?.id,
+      (id) => `/papers/${id}`,
+    ],
     ['/api/digests', (body) => body.items?.[0]?.slug, (slug) => `/digests/${slug}`],
     ['/api/topics', (body) => body.items?.[0]?.id, (id) => `/topics/${id}`],
   ];
@@ -169,8 +175,8 @@ let browser;
 try {
   await waitForServer();
   const details = await discoverDetails();
-  if (details.length < 3) {
-    console.log(`note: only ${details.length}/3 detail pages discovered - is the API up?`);
+  if (details.length < 4) {
+    console.log(`note: only ${details.length}/4 detail pages discovered - is the API up?`);
   }
   browser = await chromium.launch();
   for (const { name, viewport } of WIDTHS) {
@@ -182,7 +188,9 @@ try {
   // an icon-only rail - which is exactly where a name or a contrast pair goes missing.
   const desktop = WIDTHS.find((width) => width.name === 'desktop').viewport;
   for (const layout of LAYOUTS) {
-    for (const path of ['/?days=90', '/search?q=attention']) {
+    // The revised feed is here for its marks: the table shows "v3" and clips the phrase a
+    // screen reader hears, so every row has to keep a name in each arrangement.
+    for (const path of ['/?days=90', '/?revised=1&days=90', '/search?q=attention']) {
       await auditPage(browser, 'desktop', desktop, path, layout);
     }
   }
