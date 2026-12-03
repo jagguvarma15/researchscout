@@ -25,6 +25,9 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const API = process.env.API_URL ?? 'http://127.0.0.1:8000';
 const DELAY_MS = Number(process.env.PERF_API_DELAY_MS ?? '80');
 const RUNS = Number(process.env.PERF_RUNS ?? '3');
+// Hold every font back by this long, to see what a slow font does to layout shift. On
+// localhost fonts arrive before the first paint and the swap is invisible.
+const FONT_DELAY_MS = Number(process.env.PERF_FONT_DELAY_MS ?? '0');
 const asJson = process.argv.includes('--json');
 
 // A stale server squatting a port would silently measure OLD code; refuse to start over one.
@@ -138,8 +141,14 @@ async function measure(browser, path) {
     // A fresh context per run: nothing cached, so bytes and timings are a first visit's.
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await context.newPage();
+    if (FONT_DELAY_MS > 0) {
+      await page.route('**/*.woff2', async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, FONT_DELAY_MS));
+        await route.continue();
+      });
+    }
     const response = await page.goto(`${BASE}${path}`, { waitUntil: 'load' });
-    await page.waitForTimeout(600);
+    await page.waitForTimeout(600 + FONT_DELAY_MS);
     const timing = parseServerTiming(response?.headers()['server-timing']);
     const numbers = await page.evaluate(
       () =>
@@ -156,11 +165,17 @@ async function measure(browser, path) {
           new PerformanceObserver((list) => {
             for (const entry of list.getEntries()) lcp = Math.max(lcp, entry.startTime);
           }).observe({ type: 'largest-contentful-paint', buffered: true });
+          // Layout shift without a recent press: what a late font or a late island moves.
+          let cls = 0;
+          new PerformanceObserver((list) => {
+            for (const entry of list.getEntries()) if (!entry.hadRecentInput) cls += entry.value;
+          }).observe({ type: 'layout-shift', buffered: true });
           setTimeout(
             () =>
               resolve({
                 ttfb: nav.responseStart - nav.requestStart,
                 lcp,
+                cls,
                 bytes,
                 islands: document.querySelectorAll('astro-island').length,
               }),
@@ -177,6 +192,7 @@ async function measure(browser, path) {
     status: last.status,
     ttfb: Math.round(median(runs.map((r) => r.ttfb))),
     lcp: Math.round(median(runs.map((r) => r.lcp))),
+    cls: median(runs.map((r) => r.cls)).toFixed(3),
     jsKb: Math.round(last.bytes.js / 1024),
     cssKb: Math.round(last.bytes.css / 1024),
     fontKb: Math.round(last.bytes.font / 1024),
@@ -217,7 +233,7 @@ try {
     const show = (value) => (value === null || value === undefined ? '-' : String(value));
     console.log(`API delay ${DELAY_MS}ms per call, median of ${RUNS} cold loads\n`);
     console.log(
-      ['page', 'status', 'ttfb ms', 'lcp ms', 'api calls', 'rounds', 'js kB', 'css kB', 'font kB', 'islands']
+      ['page', 'status', 'ttfb ms', 'lcp ms', 'cls', 'api calls', 'rounds', 'js kB', 'css kB', 'font kB', 'islands']
         .map((heading, index) => (index === 0 ? heading.padEnd(34) : heading.padStart(10)))
         .join(''),
     );
@@ -225,7 +241,7 @@ try {
       console.log(
         [
           row.path.slice(0, 33).padEnd(34),
-          ...[row.status, row.ttfb, row.lcp, row.calls, row.rounds, row.jsKb, row.cssKb, row.fontKb, row.islands].map(
+          ...[row.status, row.ttfb, row.lcp, row.cls, row.calls, row.rounds, row.jsKb, row.cssKb, row.fontKb, row.islands].map(
             (value) => show(value).padStart(10),
           ),
         ].join(''),
