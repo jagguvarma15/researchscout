@@ -1,0 +1,112 @@
+---
+// One paper, sized for the preview pane beside a list: enough to judge it without leaving
+// the list - title, who wrote it, the facts, the whole abstract with its math - and the
+// ways onward. Rendered on the server by the /partials/paper/ route and dropped into the
+// pane by lib/preview-controller.ts, so the math is typeset here and KaTeX never reaches
+// a client bundle.
+//
+// No <style>: a partial response carries no stylesheet. The pv-* classes are styled by
+// src/styles/preview.css, which the controller loads with itself; the buttons, badges and
+// the save button reuse styles the host list page already has.
+import SaveButton from './SaveButton.astro';
+import { type PaperSummary } from '../lib/api';
+import { renderMathHTML, stripMath } from '../lib/math';
+import { categoryName } from '../lib/taxonomy';
+
+interface Props {
+  paper: PaperSummary;
+}
+
+const { paper } = Astro.props;
+
+const LEAD_AUTHORS = 6;
+const lead = paper.authors.slice(0, LEAD_AUTHORS).map((author) => author.name);
+const more = paper.authors.length - lead.length;
+
+const published = new Date(paper.published_at).toLocaleDateString('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+const venue = paper.venue ?? paper.comment;
+const href = `/papers/${paper.id}`;
+---
+
+<article class="pv" data-preview-of={paper.id}>
+  <p class="pv-kicker">
+    Preview
+    {
+      paper.primary_category && (
+        <span class="badge badge-score" title={categoryName(paper.primary_category)}>
+          {paper.primary_category}
+        </span>
+      )
+    }
+  </p>
+  <h2 class="pv-title" set:html={renderMathHTML(paper.title)} />
+  <p class="pv-byline">
+    <b>{lead.join(', ')}</b>
+    {more > 0 && <span class="pv-more"> and {more} more</span>}
+  </p>
+
+  <dl class="pv-facts">
+    <div>
+      <dt>Published</dt>
+      <dd>{published}</dd>
+    </div>
+    <div>
+      <dt>Citations</dt>
+      <dd class="pv-num">{paper.citation_count.toLocaleString('en-US')}</dd>
+    </div>
+    {/* Filled by the controller with the row's own meter, which reads relative to the
+        list the row is in; hidden until then. */}
+    <div data-preview-signal-cell hidden>
+      <dt>Signal</dt>
+      <dd data-preview-signal></dd>
+    </div>
+    {
+      venue && (
+        <div class="pv-wide">
+          <dt>{paper.venue ? 'Venue' : 'Note'}</dt>
+          <dd>{venue}</dd>
+        </div>
+      )
+    }
+  </dl>
+
+  <div class="pv-actions">
+    <a class="btn btn-primary" href={href}>Open full page</a>
+    {
+      paper.pdf_url && (
+        <a class="btn btn-ghost" href={`${href}?read=1`}>
+          Read PDF
+        </a>
+      )
+    }
+    <SaveButton paperId={paper.id} saved={false} labeled quiet />
+    <button
+      class="btn btn-ghost"
+      type="button"
+      data-ask-scout
+      data-paper-id={paper.id}
+      data-paper-title={stripMath(paper.title)}
+    >
+      Ask Scout about this
+    </button>
+  </div>
+
+  <p class="pv-abstract" set:html={renderMathHTML(paper.abstract)} />
+
+  {
+    paper.keywords && paper.keywords.length > 0 && (
+      <p class="pv-tags">
+        {paper.keywords.map((keyword) => (
+          <a class="pv-chip" href={`/?keyword=${encodeURIComponent(keyword)}`}>
+            {keyword}
+          </a>
+        ))}
+      </p>
+    )
+  }
+</article>
