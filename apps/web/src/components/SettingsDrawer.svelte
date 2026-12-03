@@ -1,9 +1,10 @@
 <script lang="ts">
   // The settings drawer: every site preference in one right-hand sheet, opened from the
-  // avatar menu or the rail by anything carrying [data-open-settings]. Appearance choices
-  // apply the moment they are clicked - the page is the preview - and persist per device
-  // through lib/prefs. The feed defaults group writes a cookie instead, because the server
-  // is who applies those, on the next feed load.
+  // avatar menu or the rail by anything carrying [data-open-settings]. Layout and appearance
+  // choices apply the moment they are clicked - the page is the preview - and persist
+  // through lib/prefs, in this browser and, for a signed-in reader, on the account. The
+  // feed defaults group writes a cookie instead, because the server is who applies those,
+  // on the next feed load.
   //
   // Mechanics are FilterSidebar's: document-level trigger delegate, focus trap, counted
   // scroll lock released on destroy, Escape to close.
@@ -30,8 +31,13 @@
     type FontSize,
     type Motion,
     type Prefs,
+    type Rail,
     type ThemeChoice,
+    type View,
+    type Width,
   } from '../lib/prefs';
+  import { syncsToAccount } from '../lib/prefs-sync';
+  import { PRESETS, activePreset, presetChanges, type Preset } from '../lib/presets';
   import { TOPICS } from '../lib/taxonomy';
 
   let open = $state(false);
@@ -46,6 +52,11 @@
   let feedSort = $state<FeedSort>('newest');
   let feedDays = $state<FeedDays>('7');
   let feedTopic = $state<FeedTopic | ''>('');
+  // Whether this page belongs to a signed-in account that keeps a copy of the choices.
+  let synced = $state(false);
+
+  // Which named layout the four layout values amount to; null once one was changed by hand.
+  const preset = $derived(activePreset(prefs));
 
   const ACCENT_CHOICES: { value: Accent | null; label: string; dot: string }[] = [
     { value: null, label: 'Amber', dot: 'amber' },
@@ -62,6 +73,7 @@
     // script may have moved things since this island mounted.
     theme = themeChoice();
     prefs = readPrefs();
+    synced = syncsToAccount();
     const stored = readFeedDefaultsCookie();
     feedSort = stored?.sort ?? 'newest';
     feedDays = stored?.days ?? '7';
@@ -104,6 +116,30 @@
     withViewTransition(() => {
       theme = choice;
       applyTheme(choice);
+    });
+  }
+
+  function applyPreset(choice: Preset) {
+    withViewTransition(() => {
+      prefs = updatePrefs(presetChanges(choice));
+    });
+  }
+
+  function setView(value: View | null) {
+    withViewTransition(() => {
+      prefs = updatePrefs({ view: value });
+    });
+  }
+
+  function setWidth(value: Width | null) {
+    withViewTransition(() => {
+      prefs = updatePrefs({ width: value });
+    });
+  }
+
+  function setRail(value: Rail | null) {
+    withViewTransition(() => {
+      prefs = updatePrefs({ rail: value });
     });
   }
 
@@ -204,6 +240,73 @@
       </header>
 
       <div class="content">
+        <fieldset>
+          <legend>
+            Layout
+            <span class="active-preset">{preset ? preset.name : 'Custom'}</span>
+          </legend>
+          <div class="presets" role="group" aria-label="Layout preset">
+            {#each PRESETS as choice}
+              <button
+                class="preset"
+                class:on={preset?.id === choice.id}
+                aria-pressed={preset?.id === choice.id}
+                onclick={() => applyPreset(choice)}
+              >
+                <!-- A thumbnail of the arrangement: rows, cards or table lines in a wide or
+                     narrowed column, beside a full or icon-width rail. -->
+                <span
+                  class="diagram"
+                  class:focused={choice.layout.width === 'focused'}
+                  class:icons={choice.layout.rail === 'collapsed'}
+                  data-shape={choice.layout.view ?? 'list'}
+                  aria-hidden="true"
+                >
+                  <span class="d-page">
+                    <span class="d-rows"><i></i><i></i><i></i><i></i></span>
+                  </span>
+                  <span class="d-rail"></span>
+                </span>
+                <span class="preset-name">{choice.name}</span>
+                <span class="preset-blurb">{choice.blurb}</span>
+              </button>
+            {/each}
+          </div>
+          <div class="pair">
+            <span class="sublabel">Feed view</span>
+            <div class="segmented" role="group" aria-label="Feed view">
+              <button class:on={!prefs.view} aria-pressed={!prefs.view} style={seg(!prefs.view, 'view')} onclick={() => setView(null)}>List</button>
+              <button class:on={prefs.view === 'cards'} aria-pressed={prefs.view === 'cards'} style={seg(prefs.view === 'cards', 'view')} onclick={() => setView('cards')}>Cards</button>
+              <button class:on={prefs.view === 'table'} aria-pressed={prefs.view === 'table'} style={seg(prefs.view === 'table', 'view')} onclick={() => setView('table')}>Table</button>
+            </div>
+          </div>
+          <div class="pair">
+            <span class="sublabel">Content width</span>
+            <div class="segmented" role="group" aria-label="Content width">
+              <button class:on={!prefs.width} aria-pressed={!prefs.width} style={seg(!prefs.width, 'width')} onclick={() => setWidth(null)}>Wide</button>
+              <button class:on={prefs.width === 'focused'} aria-pressed={prefs.width === 'focused'} style={seg(prefs.width === 'focused', 'width')} onclick={() => setWidth('focused')}>Focused</button>
+            </div>
+          </div>
+          <div class="pair">
+            <span class="sublabel">Side rail</span>
+            <div class="segmented" role="group" aria-label="Side rail">
+              <button class:on={!prefs.rail} aria-pressed={!prefs.rail} style={seg(!prefs.rail, 'rail')} onclick={() => setRail(null)}>Open</button>
+              <button class:on={prefs.rail === 'collapsed'} aria-pressed={prefs.rail === 'collapsed'} style={seg(prefs.rail === 'collapsed', 'rail')} onclick={() => setRail('collapsed')}>Icons</button>
+            </div>
+          </div>
+          <p class="hint">
+            The feed view applies to the feed, search and For You. The table needs a wide
+            window and shows as the list on a narrow one.
+          </p>
+          {#if synced}
+            <p class="sync">
+              <strong>Synced to your account.</strong>
+              Layout, accent, text size, density and motion follow you to other devices; the
+              theme and the feed defaults stay with this one.
+            </p>
+          {/if}
+        </fieldset>
+
         <fieldset>
           <legend>Theme</legend>
           <div class="segmented" role="group" aria-label="Theme">
@@ -468,6 +571,132 @@
   .sub {
     margin-bottom: 0.6rem;
   }
+  /* The active layout's name rides in the legend, in plain case beside the caps label. */
+  .active-preset {
+    margin-left: 0.4rem;
+    color: var(--ink, #17191c);
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .presets {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem;
+    margin-bottom: 0.9rem;
+  }
+  .preset {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    min-width: 0;
+    padding: 0.55rem;
+    border: 2px solid var(--line, #e6e1d5);
+    border-radius: var(--radius-md, 14px);
+    background: var(--surface, #fff);
+    color: var(--ink, #17191c);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color var(--dur-fast, 0.15s) var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+  }
+  .preset:hover {
+    border-color: var(--line-strong, #d1d6dc);
+  }
+  .preset.on {
+    border-color: var(--accent, #c2410c);
+    background: var(--accent-soft, #fef3c7);
+  }
+  .preset-name {
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
+  .preset-blurb {
+    color: var(--muted, #5d6570);
+    font-size: 0.75rem;
+    line-height: 1.35;
+  }
+  .preset.on .preset-blurb {
+    color: var(--accent-ink, #78350f);
+  }
+  /* The thumbnail: a page area and a rail, drawn with the site's own surface tokens so it
+     reads right in both themes. */
+  .diagram {
+    display: flex;
+    gap: 3px;
+    height: 3.25rem;
+    padding: 5px;
+    border: 1px solid var(--line, #e6e1d5);
+    border-radius: 8px;
+    background: var(--bg, #faf7f1);
+  }
+  .d-page {
+    flex: 1;
+    display: flex;
+    min-width: 0;
+  }
+  .diagram.focused .d-page {
+    padding: 0 16%;
+  }
+  .d-rows {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-width: 0;
+  }
+  .d-rows i {
+    display: block;
+    height: 6px;
+    border-radius: 2px;
+    background: var(--line-strong, #d1d6dc);
+  }
+  .diagram[data-shape='table'] .d-rows i {
+    height: 3px;
+  }
+  .diagram[data-shape='cards'] .d-rows {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3px;
+  }
+  .diagram[data-shape='cards'] .d-rows i {
+    height: auto;
+    border-radius: 3px;
+  }
+  .d-rail {
+    width: 13px;
+    border-radius: 2px;
+    background: var(--line, #e6e1d5);
+  }
+  .diagram.icons .d-rail {
+    width: 4px;
+  }
+  /* A label on the left and its control on the right, one line each. */
+  .pair {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem 0.75rem;
+    margin-bottom: 0.55rem;
+  }
+  .pair .sublabel {
+    margin-bottom: 0;
+  }
+  .sync {
+    margin: 0.7rem 0 0;
+    padding: 0.6rem 0.75rem;
+    border-radius: var(--radius-sm, 10px);
+    background: var(--surface-2, #f4f0e8);
+    color: var(--muted, #5d6570);
+    font-size: 0.8rem;
+    line-height: 1.5;
+  }
+  .sync strong {
+    display: block;
+    color: var(--ink, #17191c);
+    font-weight: 600;
+  }
   .sublabel {
     display: block;
     margin-bottom: 0.3rem;
@@ -494,6 +723,11 @@
   footer .btn {
     flex: 1;
     justify-content: center;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .preset {
+      transition: none;
+    }
   }
   /* Finger sizing where the panel is the whole screen. */
   @media (max-width: 40rem) {
