@@ -78,7 +78,7 @@ async function waitForServer() {
   throw new Error('the built server did not start; did you run pnpm build?');
 }
 
-async function auditPage(browser, viewportName, viewport, path, layout = null) {
+async function auditPage(browser, viewportName, viewport, path, layout = null, prepare = null) {
   // bypassCSP because the site ships a hashed script-src that (correctly) refuses the
   // injected axe source; the audit reads the DOM, so the policy changes nothing it sees.
   const context = await browser.newContext({ viewport, bypassCSP: true });
@@ -100,6 +100,8 @@ async function auditPage(browser, viewportName, viewport, path, layout = null) {
     if (layout?.prefs.split && viewport.width >= 1280) {
       await page.waitForSelector('[data-preview-of]', { timeout: 6000 }).catch(() => {});
     }
+    // Something to open first: a panel that is not in the tree until it is asked for.
+    if (prepare) await prepare(page);
     // Walk to the bottom and audit from there: the feed's scroll-driven reveal holds rows
     // below the fold at reduced opacity, and the timeline is bidirectional, so scrolling
     // back up would re-arm it - the settled state for the whole document is at the end.
@@ -140,6 +142,65 @@ async function auditPage(browser, viewportName, viewport, path, layout = null) {
     record(`${path} at ${viewportName}`, false, String(error).split('\n')[0]);
   } finally {
     await context.close();
+  }
+}
+
+// The saved views menu, open, in each state that puts different controls in the tree: the
+// resting menu on a view that has drifted (so nothing in it is disabled and exempt from the
+// contrast check), the rename field, and the delete question. One view is made for the
+// purpose and removed afterwards; with the API down there is no account to keep it in.
+async function auditViewsMenu(browser) {
+  let view = null;
+  try {
+    const response = await fetch(`${BASE}/api/me/views`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: 'a11y audit view',
+        query_string: 'topic=rl&days=90',
+        layout: { view: 'table' },
+      }),
+    });
+    if (response.ok) view = await response.json();
+  } catch {
+    // the API is down
+  }
+  if (!view) {
+    console.log('note: saved views menu not audited - no view could be made (API down?)');
+    return;
+  }
+  const open = async (page) => {
+    await page.click('[data-open-views]');
+    await page.waitForSelector('.views [role="dialog"]', { timeout: 6000 });
+  };
+  const states = [
+    ['views menu open', open],
+    [
+      'views menu renaming',
+      async (page) => {
+        await open(page);
+        await page.locator('.views [role="dialog"]').getByRole('button', { name: 'Rename', exact: true }).click();
+      },
+    ],
+    [
+      'views menu asking to delete',
+      async (page) => {
+        await open(page);
+        await page.locator('.views [role="dialog"]').getByRole('button', { name: 'Delete', exact: true }).click();
+      },
+    ],
+  ];
+  try {
+    const path = `/?topic=rl&days=30&view=${view.id}`;
+    for (const { name, viewport } of WIDTHS) {
+      for (const [state, prepare] of states) {
+        await auditPage(browser, `${name}, ${state}`, viewport, path, null, prepare);
+      }
+    }
+  } finally {
+    await fetch(`${BASE}/api/me/views/${view.id}?revision=${view.revision}`, {
+      method: 'DELETE',
+    }).catch(() => undefined);
   }
 }
 
@@ -194,6 +255,7 @@ try {
       await auditPage(browser, 'desktop', desktop, path, layout);
     }
   }
+  await auditViewsMenu(browser);
 } finally {
   await browser?.close();
   server.kill();
