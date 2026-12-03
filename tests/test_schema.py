@@ -7,6 +7,7 @@ from researchscout.schema import (
     Paper,
     Signal,
     SignalType,
+    arxiv_version,
     canonical_id,
     normalize_arxiv_id,
 )
@@ -28,6 +29,7 @@ def test_paper_validates_and_defaults() -> None:
     assert p.authors == []
     assert p.categories == []
     assert p.updated_at is None
+    assert p.version is None
 
 
 def test_signal_validates() -> None:
@@ -53,6 +55,22 @@ def test_signal_validates() -> None:
 )
 def test_normalize_arxiv_id(raw: str, expected: str) -> None:
     assert normalize_arxiv_id(raw) == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("2401.12345", None),
+        ("2401.12345v2", 2),
+        ("arXiv:2401.12345v10", 10),
+        ("  2401.12345v1  ", 1),
+        ("hep-th/9901001v3", 3),
+        # Not a version arXiv issues; absent rather than a revision before the first.
+        ("2401.12345v0", None),
+    ],
+)
+def test_arxiv_version(raw: str, expected: int | None) -> None:
+    assert arxiv_version(raw) == expected
 
 
 def test_canonical_id_prefers_arxiv() -> None:
