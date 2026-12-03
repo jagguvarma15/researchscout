@@ -25,6 +25,7 @@ const month = params.get('month') ?? '';
 const author = params.get('author') ?? '';
 const venue = params.get('venue') ?? '';
 const minCitations = params.get('min_citations') ?? '';
+const revised = params.get('revised') === '1';
 const sortParam = params.get('sort') ?? '';
 const category = params.getAll('category');
 const subject = params.getAll('subject');
@@ -40,6 +41,7 @@ const [result, savedResult] = await Promise.all([
     author,
     venue,
     minCitations,
+    revised,
     sort: sortParam,
     category,
     subject,
@@ -78,6 +80,7 @@ const filterCount = [
   author,
   venue,
   minCitations,
+  revised,
 ].filter(Boolean).length;
 ---
 
@@ -158,6 +161,7 @@ const filterCount = [
       month,
       sort: sortParam,
       minCitations,
+      revised,
       author,
       venue,
     }}
