@@ -51,6 +51,14 @@ describe('cachePolicy, signed in', () => {
     }
   });
 
+  it('holds a preview fragment the same way, and never a missing one', () => {
+    expect(get('/partials/paper/arxiv:2401.00001', true)).toEqual({
+      cacheControl: PRIVATE_BRIEF_CACHE,
+      varyCookie: true,
+    });
+    expect(get('/partials/paper/arxiv:0000.00000', true, 404).cacheControl).toBe(PRIVATE_CACHE);
+  });
+
   it('keeps the feed and search uncached: dismissals and filters make a held copy wrong', () => {
     expect(get('/', true).cacheControl).toBe(PRIVATE_CACHE);
     expect(get('/search', true).cacheControl).toBe(PRIVATE_CACHE);
@@ -97,6 +105,8 @@ describe('rendersShell', () => {
       '/entry',
       '/_astro/Base.css',
       '/_image',
+      // A fragment has no layout around it, so the account read would be wasted.
+      '/partials/paper/arxiv:2401.00001',
     ]) {
       expect(rendersShell(path, 'GET')).toBe(false);
     }
