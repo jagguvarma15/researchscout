@@ -20,6 +20,8 @@
     month: string;
     sort: string;
     minCitations: string;
+    /* Optional so a page that has no such filter can leave it out. */
+    revised?: boolean;
     author: string;
     venue: string;
   }
@@ -50,6 +52,7 @@
   let month = $state(initial.month);
   let sort = $state(initial.sort || 'newest');
   let minCitations = $state(initial.minCitations);
+  let revised = $state(initial.revised ?? false);
   let author = $state(initial.author);
   let venue = $state(initial.venue);
 
@@ -146,6 +149,7 @@
     }
     if (sort && sort !== 'newest') params.set('sort', sort);
     if (minCitations) params.set('min_citations', minCitations);
+    if (revised) params.set('revised', '1');
     if (author.trim()) params.set('author', author.trim());
     if (venue.trim()) params.set('venue', venue.trim());
     const query = params.toString();
@@ -350,6 +354,13 @@
                 aria-label="Minimum citations"
               />
             </label>
+          </fieldset>
+          <fieldset>
+            <legend>Revisions</legend>
+            <label class="check">
+              <input type="checkbox" bind:checked={revised} /> Revised papers only
+            </label>
+            <p class="hint">Papers their authors have updated since first posting them.</p>
           </fieldset>
         {:else}
           <fieldset>
