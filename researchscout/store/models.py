@@ -161,6 +161,10 @@ class UserRow(Base):
     display_name: Mapped[str | None] = mapped_column(String, nullable=True)
     # A slug naming one of the web app's drawn avatars; the art and the valid set live there.
     avatar: Mapped[str | None] = mapped_column(String, nullable=True)
+    # The web app's appearance and layout envelope, synced so a second device opens the
+    # same way. none_as_null: clearing it must write SQL NULL, not the JSON null a bound
+    # None becomes by default (the 0028 lesson).
+    prefs: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_seen_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
