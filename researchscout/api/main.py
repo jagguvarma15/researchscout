@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 
 from fastapi import FastAPI
+from starlette.middleware.gzip import GZipMiddleware
 
 from researchscout import __version__
 from researchscout.api.routers import (
@@ -46,6 +47,11 @@ def create_app() -> FastAPI:
             "every caller shares the built-in local account"
         )
     app = FastAPI(title="ResearchScout API", version=__version__)
+    # Listings are kilobytes of repetitive JSON crossing between two hosts on every page
+    # render; compressing them is most of their transfer time back. Small bodies are left
+    # alone (the header overhead would outweigh the saving), and event streams are excluded
+    # by the middleware itself, so chat tokens still flush as they are produced.
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
     # Before routing: with RS_SERVICE_TOKEN set, only callers carrying it get past the door.
     app.middleware("http")(service_token_middleware)
     app.include_router(papers.router, prefix="/v1")
