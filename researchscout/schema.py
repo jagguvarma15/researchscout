@@ -55,6 +55,9 @@ class Paper(BaseModel):
     comment: str | None = None
     published_at: datetime
     updated_at: datetime | None = None
+    # The source's own revision number (arXiv's vN), when it has one. Never part of the
+    # identity: every version of a paper is the same record.
+    version: int | None = None
     source: str
     url: str | None = None
     pdf_url: str | None = None
@@ -79,7 +82,7 @@ class Signal(BaseModel):
 
 
 _ARXIV_PREFIX_RE = re.compile(r"^arxiv:", re.IGNORECASE)
-_ARXIV_VERSION_RE = re.compile(r"v\d+$")
+_ARXIV_VERSION_RE = re.compile(r"v(\d+)$")
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 
 
@@ -87,10 +90,22 @@ def normalize_arxiv_id(raw: str) -> str:
     """Return a bare arXiv id: strip an ``arXiv:`` prefix and a trailing ``vN`` version.
 
     ``"arXiv:2401.12345v2"`` -> ``"2401.12345"``. The version is intentionally dropped from the
-    identity; connectors keep it in ``external_ids``/metadata when they need it.
+    identity; :func:`arxiv_version` reads it for the connectors that record revisions.
     """
     bare = _ARXIV_PREFIX_RE.sub("", raw.strip())
     return _ARXIV_VERSION_RE.sub("", bare)
+
+
+def arxiv_version(raw: str) -> int | None:
+    """The version an arXiv id names, or None when it names none.
+
+    ``"2401.12345v2"`` -> ``2``; ``"2401.12345"`` -> ``None``. Zero is not a version arXiv
+    issues, so ``v0`` reads as absent rather than as a revision before the first.
+    """
+    match = _ARXIV_VERSION_RE.search(raw.strip())
+    if match is None:
+        return None
+    return int(match.group(1)) or None
 
 
 def _normalize_title(title: str) -> str:
