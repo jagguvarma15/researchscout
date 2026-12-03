@@ -3,6 +3,8 @@ import DismissNotice from '../components/DismissNotice.svelte';
 import EmptyState from '../components/EmptyState.astro';
 import PageIntro from '../components/PageIntro.astro';
 import PaperRow from '../components/PaperRow.astro';
+import PaperTableHead from '../components/PaperTableHead.astro';
+import ViewSwitch from '../components/ViewSwitch.astro';
 import Telemetry from '../components/Telemetry.svelte';
 import Base from '../layouts/Base.astro';
 import { catalogMessage, fetchForYou, fetchSavedIds } from '../lib/api';
@@ -81,6 +83,7 @@ function windowHref(value: number): string {
               {profile.reads === 1 ? '' : 's'}
             </a>
           )}
+          <ViewSwitch />
         </div>
 
         {!result?.ok ? (
@@ -102,7 +105,8 @@ function windowHref(value: number): string {
             <p class="count">
               {items.length} pick{items.length === 1 ? '' : 's'} · last {days} days
             </p>
-            <ul class="feed">
+            <PaperTableHead />
+            <ul class="feed" data-views>
               {items.map((paper, index) => (
                 <PaperRow
                   paper={paper}
@@ -168,6 +172,13 @@ function windowHref(value: number): string {
   }
   .tuned:hover {
     color: var(--accent);
+  }
+  /* Ends the row; when the tuned-by link is there it has already taken the free space. */
+  .toolbar :global(.view-switch) {
+    margin-left: auto;
+  }
+  .tuned + :global(.view-switch) {
+    margin-left: 0;
   }
   .count {
     margin: var(--space-3) 0 var(--space-2);
