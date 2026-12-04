@@ -124,11 +124,28 @@ describe('the inline script applies what the typed module stored', () => {
     expect(document.documentElement.getAttribute('data-rail')).toBe(rail);
   });
 
+  // The pane is the one preference stored as its absence: every stored value turns the
+  // attribute off, and nothing stored - or the 'on' of older envelopes - leaves it on.
   it.each(SPLITS)('preview pane %s', (split) => {
     updatePrefs({ split });
+    document.documentElement.setAttribute('data-split', 'on');
+    runInlineScript();
+    expect(document.documentElement.hasAttribute('data-split')).toBe(false);
+  });
+
+  it('preview pane on when nothing is stored', () => {
+    runInlineScript();
+    expect(document.documentElement.getAttribute('data-split')).toBe('on');
+    updatePrefs({ split: null });
     document.documentElement.removeAttribute('data-split');
     runInlineScript();
-    expect(document.documentElement.getAttribute('data-split')).toBe(split);
+    expect(document.documentElement.getAttribute('data-split')).toBe('on');
+  });
+
+  it('preview pane on for an envelope from when the pane was opt-in', () => {
+    localStorage.setItem('rs-prefs', JSON.stringify({ v: 2, split: 'on', at: 1 }));
+    runInlineScript();
+    expect(document.documentElement.getAttribute('data-split')).toBe('on');
   });
 
   it.each(['dark', 'light'] as const)('theme choice %s', (choice) => {
