@@ -10,7 +10,6 @@ import PaperList from '../components/PaperList.astro';
 import SplitView from '../components/SplitView.astro';
 import ViewSwitch from '../components/ViewSwitch.astro';
 import ViewsMenu from '../components/ViewsMenu.svelte';
-import SaveButton from '../components/SaveButton.astro';
 import Telemetry from '../components/Telemetry.svelte';
 import Base from '../layouts/Base.astro';
 import {
@@ -22,6 +21,7 @@ import {
   fetchViews,
   PAGE_SIZE,
 } from '../lib/api';
+import { readingSummary } from '../lib/format';
 import { renderMathHTML } from '../lib/math';
 import { pageLink } from '../lib/paging';
 import { FEED_DEFAULTS_COOKIE, parseFeedDefaults } from '../lib/prefs';
@@ -203,7 +203,8 @@ const [result, savedIdResult, previewResult, savedFilters, viewsResult] = await 
   // The id set lights the save buttons; the preview strip needs five rows. Together they
   // replace a read of the entire library, abstracts and all, on every feed render.
   fetchSavedIds(token),
-  fetchSavedList({ limit: 5 }, token),
+  // One row in the order a reader works in - the paper to pick up next - plus the counts.
+  fetchSavedList({ sort: 'queue', limit: 1 }, token),
   // Only worth asking on a bare feed: with filters already in the URL there is nothing to
   // resume to.
   Astro.url.search ? Promise.resolve(null) : fetchSavedFilters(token),
@@ -214,9 +215,13 @@ const [result, savedIdResult, previewResult, savedFilters, viewsResult] = await 
 // menu that could only save into the void is worse than none.
 const savedViews = viewsResult?.ok ? viewsResult.data : null;
 const openView = savedViews ? findView(savedViews.items, parseViewId(params.get('view'))) : null;
-// The reading-list preview is auxiliary: when its read fails the preview simply stays off,
+// The reading-list strip is auxiliary: when its read fails the strip simply stays off,
 // while the main list's failure below is reported in full.
 const savedPapers = previewResult.ok ? previewResult.data.items : [];
+// What the strip says: how much is waiting, and the one paper to pick up. A finished
+// paper is not "next", so a list that is all read shows its count alone.
+const readingLine = previewResult.ok ? readingSummary(previewResult.data.counts) : '';
+const nextUp = savedPapers[0] && savedPapers[0].status !== 'done' ? savedPapers[0] : null;
 const items = result.ok ? result.data.items : null;
 const total = result.ok ? result.data.total : null;
 
@@ -237,7 +242,7 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
 ---
 
 <Base>
-  <div class:list={['toolbar', { 'named-view': openView !== null }]}>
+  <div class="toolbar">
     <button class="btn btn-ghost" type="button" data-open-filters aria-haspopup="dialog">
       <Icon name="lucide:sliders-horizontal" aria-hidden="true" />
       Filters
@@ -272,26 +277,6 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
         ))
       }
     </div>
-    {/* The page's one h1 is the summary line the toolbar already carried: it names what
-        the list below is, for everyone, and for a screen reader it replaces landing on a
-        bare date. */}
-    <h1 class="toolbar-summary">
-      {q ? (
-        <Fragment>
-          Results for <strong>“{q}”</strong>
-        </Fragment>
-      ) : (
-        'Latest papers'
-      )}
-    </h1>
-    {
-      items !== null && (
-        <span class="toolbar-total">
-          {total ?? items.length} paper{(total ?? items.length) === 1 ? '' : 's'}
-        </span>
-      )
-    }
-    <ViewSwitch />
   </div>
   {
     savedFilters && (
@@ -317,29 +302,49 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
   }
 
   {
-    savedPapers.length > 0 && (
-      <section class="reading">
-        <div class="reading-head">
-          <h2 class="reading-heading">Reading list</h2>
-          <a class="reading-all" href="/saved">View all</a>
-        </div>
-        <ul class="reading-items">
-          {savedPapers.slice(0, 5).map((paper) => (
-            <li>
-              {/* No morph name here on purpose: a saved paper can also be in today's
-                  feed, and duplicate names on one page cancel the morph. */}
-              <a
-                class="reading-title"
-                href={`/papers/${paper.id}`}
-                set:html={renderMathHTML(paper.title)}
-              />
-              <SaveButton paperId={paper.id} saved={true} />
-            </li>
-          ))}
-        </ul>
-      </section>
+    (nextUp || readingLine) && (
+      <p class="reading-strip">
+        <Icon name="lucide:bookmark" aria-hidden="true" />
+        <a class="strip-name" href="/saved">Reading list</a>
+        {readingLine && <span class="strip-counts">{readingLine}</span>}
+        {nextUp && (
+          <span class="strip-next">
+            <span class="strip-label">{nextUp.status === 'reading' ? 'Continue' : 'Next'}</span>
+            {/* No morph name here on purpose: a saved paper can also be in today's feed,
+                and duplicate names on one page cancel the morph. */}
+            <a
+              class="strip-title"
+              href={`/papers/${nextUp.id}`}
+              set:html={renderMathHTML(nextUp.title)}
+            />
+          </span>
+        )}
+      </p>
     )
   }
+
+  {/* The heading row sits on the list it names: what this is and how many on the left,
+      how it is arranged on the right. The h1 is the page's one heading - for a screen
+      reader it replaces landing on a bare date. */}
+  <div class="list-head">
+    <h1 class="list-title">
+      {q ? (
+        <Fragment>
+          Results for <strong>“{q}”</strong>
+        </Fragment>
+      ) : (
+        'Latest papers'
+      )}
+    </h1>
+    {
+      items !== null && (
+        <span class="list-total">
+          {total ?? items.length} paper{(total ?? items.length) === 1 ? '' : 's'}
+        </span>
+      )
+    }
+    <ViewSwitch />
+  </div>
 
   {
     !result.ok && (
@@ -414,15 +419,14 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
 </Base>
 
 <style>
-  /* Feed toolbar: the sidebar trigger and the live result count, always visible. */
+  /* The filter row: what narrows the list. It wraps freely; the heading row below is the
+     one that must hold its line. */
   .toolbar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem 1rem;
-    padding-bottom: var(--space-3);
-    border-bottom: 1px solid var(--line);
-    margin-bottom: var(--space-4);
+    margin-bottom: var(--space-3);
   }
   .toolbar .btn {
     padding: 0.4rem 0.9rem;
@@ -463,46 +467,30 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
     font-size: 0.72rem;
     font-weight: 650;
   }
-  /* An h1 in a toolbar's clothing: the size and weight of the summary line it replaced,
-     because the heading's job here is naming the list, not dominating it. */
-  .toolbar-summary {
-    margin: 0;
-    font-size: var(--text-md);
-    font-weight: 500;
+  /* The heading row: the list's name and size, and the switch that arranges it. The
+     rule under it is the list's top edge. */
+  .list-head {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+    padding-bottom: var(--space-3);
+    border-bottom: 1px solid var(--line);
+    margin-bottom: var(--space-4);
   }
-  .toolbar-total {
-    margin-left: auto;
+  .list-title {
+    margin: 0;
+    min-width: 0;
+    font-size: var(--text-lg);
+    font-weight: var(--weight-semibold);
+    letter-spacing: var(--track-tight);
+  }
+  .list-total {
     color: var(--muted);
     font-size: var(--text-sm);
+    white-space: nowrap;
   }
-  /* The view switch ends the row. It carries the auto margin itself for the case where
-     there is no count beside it; with one, the count already pushed them both right, and
-     two auto margins would split the free space between them. */
-  .toolbar :global(.view-switch) {
+  .list-head :global(.view-switch) {
     margin-left: auto;
-  }
-  @media (min-width: 40.01rem) {
-    .toolbar-total + :global(.view-switch) {
-      margin-left: 0;
-    }
-  }
-  /* A named view makes the row longer than a laptop is wide: "View: RL radar" is twice the
-     bare "Views". Rather than drop the switch to a line of its own, it goes to icons the
-     way it already does on a phone; its buttons keep their names and their tooltips. A
-     media query, not a container query - containment on the toolbar would make it a
-     stacking context and trap the views menu under the sticky day headings. */
-  @media (min-width: 40.01rem) and (max-width: 89.99rem) {
-    .toolbar.named-view :global(.view-switch button) {
-      padding: 0 0.6rem;
-    }
-    .toolbar.named-view :global(.view-switch button span) {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
   }
   /* Above the chips because it is an offer rather than a state: nothing is filtered yet. */
   .resume {
@@ -528,7 +516,7 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
     display: flex;
     flex-wrap: wrap;
     gap: 0.4rem;
-    margin-bottom: var(--space-5);
+    margin-bottom: var(--space-4);
   }
   .chip {
     display: inline-flex;
@@ -551,68 +539,69 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
     height: 0.8rem;
     color: var(--muted);
   }
-  .reading {
-    margin-bottom: var(--space-6);
-  }
-  .reading-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 0.75rem;
-    padding-bottom: 0.5rem;
-    border-bottom: 1px solid var(--line);
-  }
-  /* The day headings' register (their styles live with PaperList now), uppercased, minus
-     the border the .reading-head already draws. */
-  .reading-heading {
-    margin: 0;
-    color: var(--muted);
-    font-size: 0.72rem;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-  .reading-all {
-    font-size: 0.8rem;
-    text-decoration: none;
-  }
-  .reading-all:hover {
-    text-decoration: underline;
-  }
-  .reading-items {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-  .reading-items li {
+  /* The reading list in one line: how much is waiting and the paper to pick up, so the
+     feed starts a line lower instead of a block lower. */
+  .reading-strip {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.55rem 0;
-    border-bottom: 1px solid var(--line);
+    gap: 0.6rem;
+    margin: 0 0 var(--space-4);
+    padding: 0.5rem 0.8rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    font-size: var(--text-sm);
   }
-  .reading-items li:last-child {
-    border-bottom: none;
+  .reading-strip > :global(svg) {
+    flex-shrink: 0;
+    width: 0.95rem;
+    height: 0.95rem;
+    color: var(--accent);
   }
-  .reading-title {
-    flex: 1;
+  .strip-name {
+    flex-shrink: 0;
+    color: var(--ink);
+    font-weight: var(--weight-semibold);
+    text-decoration: none;
+  }
+  .strip-name:hover {
+    color: var(--accent);
+  }
+  .strip-counts {
+    flex-shrink: 0;
+    color: var(--muted);
+  }
+  .strip-next {
+    display: flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    min-width: 0;
+    margin-left: auto;
+  }
+  .strip-label {
+    flex-shrink: 0;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    letter-spacing: var(--track-caps-wide);
+    text-transform: uppercase;
+  }
+  .strip-title {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 0.92rem;
-    font-weight: 550;
     color: var(--ink);
+    font-weight: var(--weight-medium);
     text-decoration: none;
   }
-  .reading-title:hover {
+  .strip-title:hover {
     color: var(--accent);
   }
   @media (max-width: 40rem) {
-    /* At this width the toolbar wraps; the count reads better under it than squeezed
-       against the right edge of a wrapped row. */
-    .toolbar-total {
-      margin-left: 0;
+    /* A phone has room for the name and the paper, not the tally between them. */
+    .strip-counts {
+      display: none;
     }
     .chip {
       padding: 0.4rem 0.8rem;
@@ -636,8 +625,8 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
   .kt:active {
     transform: scale(0.96);
   }
-  .reading-title,
-  .reading-all {
+  .strip-name,
+  .strip-title {
     transition: color var(--dur-fast) var(--ease-out);
   }
 </style>
