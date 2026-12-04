@@ -22,6 +22,14 @@ def _paper(pid: str = "arxiv:2401.00001") -> Paper:
     )
 
 
+@pytest.fixture(autouse=True)
+def _no_counts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests stub the store; the counts read gets the same treatment by default."""
+    monkeypatch.setattr(
+        saved_router, "saved_counts", lambda *a, **k: {"to-read": 0, "reading": 0, "done": 0}
+    )
+
+
 def _client() -> TestClient:
     app = create_app()
     app.dependency_overrides[get_session] = lambda: None
@@ -112,6 +120,37 @@ def test_my_saved_passes_a_limit_through(monkeypatch: pytest.MonkeyPatch) -> Non
     assert seen["limit"] == 5
     # The vocabulary is the reader's whole set even when the page of items is trimmed.
     assert response.json()["tags"] == ["rl", "theory"]
+
+
+def test_my_saved_counts_follow_the_tag_and_search_but_not_the_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, object] = {}
+
+    def fake_counts(session: object, sub: str, **kwargs: object) -> dict[str, int]:
+        seen.update(kwargs)
+        return {"to-read": 4, "reading": 1, "done": 9}
+
+    monkeypatch.setattr(saved_router, "list_saved", lambda *a, **k: [])
+    monkeypatch.setattr(saved_router, "saved_tags", lambda *a: [])
+    monkeypatch.setattr(saved_router, "saved_counts", fake_counts)
+    response = _client().get("/v1/me/saved", params={"status": "done", "tag": "rl", "q": "x"})
+    assert response.json()["counts"] == {"to-read": 4, "reading": 1, "done": 9}
+    assert seen == {"tag": "rl", "query": "x"}
+
+
+def test_my_saved_takes_the_queue_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, object] = {}
+
+    def fake_list(session: object, sub: str, **kwargs: object) -> list[object]:
+        seen.update(kwargs)
+        return []
+
+    monkeypatch.setattr(saved_router, "list_saved", fake_list)
+    monkeypatch.setattr(saved_router, "saved_tags", lambda *a: [])
+    assert _client().get("/v1/me/saved", params={"sort": "queue", "limit": 1}).status_code == 200
+    assert (seen["sort"], seen["limit"]) == ("queue", 1)
+    assert _client().get("/v1/me/saved", params={"sort": "random"}).status_code == 422
 
 
 def test_my_saved_is_unlimited_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
