@@ -309,9 +309,9 @@
             </div>
           </div>
           <p class="hint">
-            The feed view and the preview pane apply to the feed, search and For You. The
-            table needs a wide window and the preview pane a wider one; on a narrow window
-            both show as the plain list.
+            The feed view and the preview pane apply to the feed, search, For You and the
+            reading list. The table needs a wide window and the preview pane a wider one;
+            on a narrow window both show as the plain list.
           </p>
           {#if synced}
             <p class="sync">
