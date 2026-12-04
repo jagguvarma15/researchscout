@@ -142,14 +142,17 @@ export interface SavedLibrary {
   items: SavedPaperItem[];
   /** Every tag the reader uses, for the chips over the list. */
   tags: string[];
+  /** Papers per reading status under the same tag and search. Absent from an older API. */
+  counts?: Record<string, number>;
 }
 
 export interface SavedListParams {
   status?: string;
   tag?: string;
   q?: string;
+  /** saved (the default), published, title, or queue: reading, then to read, then done. */
   sort?: string;
-  /** Newest saves first, at most this many - the feed's preview strip wants five. */
+  /** At most this many rows of the chosen order - the feed's strip wants one. */
   limit?: number;
 }
 
