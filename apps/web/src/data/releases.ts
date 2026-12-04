@@ -1,0 +1,302 @@
+// Every release, newest first. This file is the source: the /changelog page renders it,
+// CHANGELOG.md at the repository root is generated from it (node scripts/changelog.mjs),
+// and a test fails when the two drift or when the newest entry stops matching the version
+// in package.json and pyproject.toml.
+//
+// It imports nothing and uses only erasable types, on purpose: the changelog script loads
+// it with Node's own type stripping, with no build step in between.
+//
+// Written for a reader of the site, not a reader of the repository: what changed in front
+// of them, in their words. The numbers before 1.0.0 were assigned in hindsight, one per
+// wave of merged work, dated by the last merge of the wave.
+
+export interface Release {
+  /* MAJOR.MINOR.PATCH, nothing else. */
+  version: string;
+  /* The day it shipped, as YYYY-MM-DD. */
+  date: string;
+  title: string;
+  highlights: string[];
+}
+
+/**
+ * The oldest API this build of the site can work against. The site deploys in about a
+ * minute and the API in several, so for a while after a release the new pages are talking
+ * to the old backend; the footer says so when the API reports a version below this, and
+ * deploy/verify.sh fails on it. Raise it in the release that starts depending on something
+ * the API did not have before.
+ */
+export const MIN_API_VERSION = '1.0.0';
+
+export const RELEASES: Release[] = [
+  {
+    version: '1.0.0',
+    date: '2026-12-03',
+    title: 'Speed, layouts and versioning',
+    highlights: [
+      'Three feed views: list, cards and table',
+      'A preview pane beside the list on wide screens',
+      'Layout presets that follow your account',
+      'Paper version tracking with revision history',
+      'Named saved views',
+      'Faster page loads across the site',
+      'This page, and the version in the footer',
+    ],
+  },
+  {
+    version: '0.21.0',
+    date: '2026-10-20',
+    title: 'Rolling retention and k-means topics',
+    highlights: [
+      'The index keeps a rolling window of papers instead of growing without end',
+      'Topics are clustered with a method sized to the window, so their number tracks the field',
+      'Fewer false alarms when arXiv throttles the pipeline',
+    ],
+  },
+  {
+    version: '0.20.0',
+    date: '2026-09-05',
+    title: 'Richer trends',
+    highlights: [
+      'One chart style across topics and the frontier page',
+      'Each trends page says how fresh its data is',
+    ],
+  },
+  {
+    version: '0.19.0',
+    date: '2026-09-04',
+    title: 'For You, faster',
+    highlights: [
+      'The For You feed renders several times faster',
+      'Choose a 7, 30 or 90 day window',
+      'A line saying what the feed is tuned by: interests, saved papers and reads',
+    ],
+  },
+  {
+    version: '0.18.0',
+    date: '2026-09-03',
+    title: 'Digests, enhanced',
+    highlights: [
+      'The archive splits into weekly digests and daily reports',
+      'Each paper in an issue says why it ranked, and can be saved from the issue',
+      'A For You section at the end of a fresh weekly issue',
+      'Math renders in issue prose',
+    ],
+  },
+  {
+    version: '0.17.0',
+    date: '2026-08-30',
+    title: 'What Scout read',
+    highlights: [
+      'Every AI answer says how many papers it read, how many it cited, and how long it took',
+      'A deep ask shows the sub-questions it was split into',
+      'An answer interrupted by an error keeps what was already written',
+      'A notice when the day’s AI quota is spent; fast answers keep working',
+    ],
+  },
+  {
+    version: '0.16.0',
+    date: '2026-08-29',
+    title: 'Library, search and the frontier',
+    highlights: [
+      'A search page with matched terms and filters',
+      'The reading list becomes a library: status, tags, notes, and BibTeX or CSV export',
+      'Related papers on every paper page: references, citing papers and similar work',
+      'Scout remembers the conversation, and can be pinned to one paper',
+      'The frontier page: state of the art over time for the headline benchmarks',
+      'An Atom feed of new issues',
+    ],
+  },
+  {
+    version: '0.15.0',
+    date: '2026-08-27',
+    title: 'Accounts kept apart',
+    highlights: [
+      'Each account has its own profile, reading list and history',
+      'Scout conversations no longer carry over between accounts on a shared browser',
+    ],
+  },
+  {
+    version: '0.14.0',
+    date: '2026-08-23',
+    title: 'Editorial reading',
+    highlights: [
+      'A serif for titles, abstracts and issues',
+      'One signal meter on every list, read relative to the list it is in',
+      'Topic pages with sparklines and trend badges',
+      'Sortable model and benchmark tables that show their scale',
+    ],
+  },
+  {
+    version: '0.13.0',
+    date: '2026-08-23',
+    title: 'Members only, and steadier under quota',
+    highlights: [
+      'The site is open to members with an entry code',
+      'Digests and topics still publish when the AI quota runs out',
+      'Keywords for papers that arrived without them',
+    ],
+  },
+  {
+    version: '0.12.0',
+    date: '2026-08-20',
+    title: 'A hosted backend',
+    highlights: [
+      'The backend runs on a hosted service instead of one machine',
+      'The daily pipeline follows arXiv’s own schedule, so new papers land the morning they are announced',
+      'A status section on the about page',
+    ],
+  },
+  {
+    version: '0.11.0',
+    date: '2026-08-08',
+    title: 'One shared interface',
+    highlights: [
+      'Every list of papers looks and behaves the same',
+      'When something fails to load, the page says what and offers a retry',
+      'A skip link, one heading per page, and other accessibility repairs',
+    ],
+  },
+  {
+    version: '0.10.0',
+    date: '2026-08-08',
+    title: 'Phone, settings and motion',
+    highlights: [
+      'A phone layout, and the site installs as an app',
+      'Settings: accent, text size, density, motion and feed defaults',
+      'Avatars',
+      'Page transitions and small animations, all of which respect reduced motion',
+    ],
+  },
+  {
+    version: '0.9.0',
+    date: '2026-08-06',
+    title: 'Models, benchmarks and a steadier pipeline',
+    highlights: [
+      'A catalogue of AI models and benchmarks, linked to the papers behind them',
+      'The index narrows to computing, statistics and mathematics',
+      'Scout conversations survive a reload',
+    ],
+  },
+  {
+    version: '0.8.0',
+    date: '2026-08-04',
+    title: 'Accounts and one field for everything',
+    highlights: [
+      'Sign in, with terms, a privacy notice, a data export and account deletion',
+      'One field in the header searches papers and asks Scout',
+      'A side rail for navigation and a built-in reader',
+    ],
+  },
+  {
+    version: '0.7.0',
+    date: '2026-08-01',
+    title: 'Scout',
+    highlights: [
+      'The chat becomes Scout, with results shown as cards',
+      'Slash commands, keyword suggestions as you type, and a stop button',
+      'An about page listing every data source and its licence',
+    ],
+  },
+  {
+    version: '0.6.0',
+    date: '2026-07-31',
+    title: 'Instant answers and web import',
+    highlights: [
+      'Fast answers assembled from the papers themselves, with no model call',
+      'Search the web for a paper the index lacks and import it',
+      'Keywords on every paper',
+    ],
+  },
+  {
+    version: '0.5.0',
+    date: '2026-07-31',
+    title: 'Streaming ingestion',
+    highlights: [
+      'New papers are categorized and given keywords as they arrive',
+      'A daily report with five papers to read',
+    ],
+  },
+  {
+    version: '0.4.0',
+    date: '2026-07-29',
+    title: 'Better retrieval, more signals',
+    highlights: [
+      'Answers quote the passage they rest on, from the full text where it is available',
+      'Discussion and adoption signals beside citations',
+      'Topics keep their identity from week to week and show whether they are rising',
+      'For You explains each suggestion',
+    ],
+  },
+  {
+    version: '0.3.0',
+    date: '2026-07-28',
+    title: 'Filters, math and a reader',
+    highlights: [
+      'Filter by field, technique, date, author, venue and citations; every filter is a link',
+      'Math in titles and abstracts is typeset',
+      'Read the PDF without leaving the site',
+    ],
+  },
+  {
+    version: '0.2.0',
+    date: '2026-07-26',
+    title: 'Signals, topics and For You',
+    highlights: [
+      'Papers ranked by momentum across several signals, not citations alone',
+      'Emerging topics clustered from recent papers',
+      'A For You feed built from your interests',
+    ],
+  },
+  {
+    version: '0.1.0',
+    date: '2026-07-12',
+    title: 'First release',
+    highlights: [
+      'A feed of new arXiv papers',
+      'Search, and answers that cite the papers they draw on',
+      'Saved papers and a weekly digest',
+    ],
+  },
+];
+
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+/** "3 December 2026", read straight off the stored date so no timezone can move it. */
+export function releaseDate(date: string): string {
+  const [year, month, day] = date.split('-').map(Number);
+  return `${day} ${MONTHS[month - 1]} ${year}`;
+}
+
+/** CHANGELOG.md, whole. Deterministic: the same releases always produce the same bytes. */
+export function renderChangelog(releases: Release[] = RELEASES): string {
+  const lines = [
+    '# Changelog',
+    '',
+    'Every release of ResearchScout, newest first.',
+    '',
+    'Generated from `apps/web/src/data/releases.ts` by `node scripts/changelog.mjs` in',
+    '`apps/web`. Edit that file, not this one; the web tests fail when they differ.',
+    '',
+  ];
+  for (const release of releases) {
+    lines.push(`## ${release.version} - ${releaseDate(release.date)}`, '');
+    lines.push(`**${release.title}**`, '');
+    for (const highlight of release.highlights) lines.push(`- ${highlight}`);
+    lines.push('');
+  }
+  return lines.join('\n');
+}
