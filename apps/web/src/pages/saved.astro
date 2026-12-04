@@ -1,24 +1,39 @@
 ---
+import '../styles/library.css';
+
 import { Icon } from 'astro-icon/components';
 import EmptyState from '../components/EmptyState.astro';
+import LibraryEditor from '../components/LibraryEditor.svelte';
+import LibraryStatus from '../components/LibraryStatus.astro';
 import PageIntro from '../components/PageIntro.astro';
 import PaperRow from '../components/PaperRow.astro';
-import SavedControls from '../components/SavedControls.svelte';
+import PaperTableHead from '../components/PaperTableHead.astro';
+import SplitView from '../components/SplitView.astro';
+import ViewSwitch from '../components/ViewSwitch.astro';
 import Base from '../layouts/Base.astro';
-import { catalogMessage, fetchSavedList } from '../lib/api';
+import { catalogMessage, fetchSavedList, type SavedPaperItem } from '../lib/api';
+import { groupByStatus, isStatus, SECTION_ORDER, STATUS_LABEL, type Status } from '../lib/library';
+import { stripMath } from '../lib/math-text';
 import { revisedSince } from '../lib/versions';
 
-// The library view: status tabs, tag chips, order, search-within, export - all in the
-// URL, server-rendered, so a filtered shelf is shareable like every other list here.
+// The reading list: status tabs with their counts, tag chips, order, search-within and
+// export - all in the URL and server-rendered, so a filtered shelf is shareable like every
+// other list here. The route is still /saved; "Reading list" is what the rail, the home
+// page and this page all call it.
+//
+// It is a paper list like the feed: the same row, the same list / cards / table switch
+// and the same preview pane. What it adds sits in each row's chip strip - the reader's
+// tags, a mark for a note, the reading status and an edit button - as plain markup that
+// lib/library-controller.ts drives, with one editor dialog for the whole page.
 const params = Astro.url.searchParams;
-const STATUSES = [
+const TABS = [
   ['', 'All'],
-  ['to-read', 'To read'],
-  ['reading', 'Reading'],
-  ['done', 'Done'],
+  ['to-read', STATUS_LABEL['to-read']],
+  ['reading', STATUS_LABEL.reading],
+  ['done', STATUS_LABEL.done],
 ] as const;
 const statusParam = params.get('status') ?? '';
-const status = STATUSES.some(([key]) => key === statusParam) ? statusParam : '';
+const status = isStatus(statusParam) ? statusParam : '';
 const tag = params.get('tag') ?? '';
 const q = params.get('q') ?? '';
 const sortParam = params.get('sort') ?? 'saved';
@@ -44,39 +59,42 @@ const result = await fetchSavedList({ status, tag, q, sort }, Astro.locals.acces
 const items = result.ok ? result.data.items : null;
 const allTags = result.ok ? result.data.tags : [];
 const filtered = Boolean(status || tag || q);
+
+// Papers per status under the same tag and search, so a tab's number is what pressing it
+// shows. An API older than the counts sends none; the tabs then simply carry no numbers.
+const counts = result.ok ? result.data.counts : undefined;
+const total = counts ? Object.values(counts).reduce((sum, count) => sum + count, 0) : null;
+function tabCount(key: string): number | null {
+  if (!counts) return null;
+  return key === '' ? total : (counts[key] ?? 0);
+}
+
+// The All tab reads as three shelves; a status tab is one list.
+const grouped = status === '';
+const groups = items ? groupByStatus(items) : null;
+const shelves: { key: Status; rows: SavedPaperItem[] }[] =
+  grouped && groups ? SECTION_ORDER.map((key) => ({ key, rows: groups[key] })) : [];
 ---
 
-<Base title="Saved papers">
-  <PageIntro title="Saved papers" />
+<Base title="Reading list">
+  <PageIntro title="Reading list" />
 
   {
     items !== null && (items.length > 0 || filtered) && (
       <div class="toolbar">
         <span class="tabs" role="group" aria-label="Filter by reading status">
-          {STATUSES.map(([key, label]) => (
+          {TABS.map(([key, label]) => (
             <a
               class:list={['pill', { on: status === key }]}
               href={href({ status: key })}
               aria-current={status === key ? 'page' : undefined}
             >
               {label}
-            </a>
-          ))}
-        </span>
-        <span class="order" role="group" aria-label="Order the list">
-          {(
-            [
-              ['saved', 'Recently saved'],
-              ['published', 'Newest'],
-              ['title', 'Title'],
-            ] as const
-          ).map(([key, label]) => (
-            <a
-              class:list={['pill', { on: sort === key }]}
-              href={href({ sort: key })}
-              aria-current={sort === key ? 'page' : undefined}
-            >
-              {label}
+              {tabCount(key) !== null && (
+                <span class="n" data-count-for={key || undefined}>
+                  {tabCount(key)}
+                </span>
+              )}
             </a>
           ))}
         </span>
@@ -84,7 +102,7 @@ const filtered = Boolean(status || tag || q);
           {status && <input type="hidden" name="status" value={status} />}
           {tag && <input type="hidden" name="tag" value={tag} />}
           {sort !== 'saved' && <input type="hidden" name="sort" value={sort} />}
-          <input type="search" name="q" value={q} placeholder="Search your list" aria-label="Search your saved papers" maxlength="200" />
+          <input type="search" name="q" value={q} placeholder="Search your list" aria-label="Search your reading list" maxlength="200" />
         </form>
         <span class="grow" />
         <a class="btn btn-ghost" href="/api/me/saved/export?format=bibtex">
@@ -102,9 +120,10 @@ const filtered = Boolean(status || tag || q);
   {
     items !== null && allTags.length > 0 && (
       <p class="tagrow">
+        <span class="micro-label">Your tags</span>
         {allTags.map((name) => (
           <a
-            class:list={['pill', { on: tag === name }]}
+            class:list={['pill', 'lib-tag', { on: tag === name }]}
             href={href({ tag: tag === name ? '' : name })}
             aria-current={tag === name ? 'page' : undefined}
           >
@@ -139,34 +158,140 @@ const filtered = Boolean(status || tag || q);
         />
       )
     ) : (
-      <Fragment>
-        <p class="count">
-          {items.length} paper{items.length === 1 ? '' : 's'}
-        </p>
-        <ul class="feed">
-          {items.map((paper) => (
-            <PaperRow paper={paper} saved={true} density="compact">
-              <Fragment slot="extra">
-                {/* The paper on the list is no longer the paper that was put there: worth
-                    a second look, which is the whole point of keeping a list. */}
-                {revisedSince(paper, paper.saved_at) && (
-                  <span class="pill reason">Revised since you saved</span>
-                )}
-                <SavedControls
-                  client:visible
-                  paperId={paper.id}
-                  status={paper.status}
-                  tags={paper.tags}
-                  note={paper.note}
-                />
-              </Fragment>
-            </PaperRow>
-          ))}
-        </ul>
-      </Fragment>
+      <div
+        data-library-page
+        data-mode={grouped ? 'grouped' : 'filtered'}
+        data-filter={grouped ? undefined : status}
+      >
+        <div class="list-head">
+          <p class="count">
+            {items.length} paper{items.length === 1 ? '' : 's'}
+          </p>
+          <span class="order" role="group" aria-label="Order the list">
+            {(
+              [
+                ['saved', 'Recently saved'],
+                ['published', 'Newest'],
+                ['title', 'Title'],
+              ] as const
+            ).map(([key, label]) => (
+              <a
+                class:list={['pill', { on: sort === key }]}
+                href={href({ sort: key })}
+                aria-current={sort === key ? 'page' : undefined}
+              >
+                {label}
+              </a>
+            ))}
+          </span>
+          <ViewSwitch />
+        </div>
+
+        <SplitView>
+          <PaperTableHead />
+          {/* One list on a status tab; three shelves on the All tab. Every shelf is in the
+              document even when it is empty, hidden, so a paper has somewhere to move to. */}
+          {
+            (grouped ? shelves : [{ key: status as Status, rows: items }]).map(({ key, rows }) => {
+              const list = (
+                <ul class="feed" data-views data-status-list>
+                  {rows.map((paper) => {
+                    const title = stripMath(paper.title);
+                    return (
+                      <PaperRow paper={paper} saved={true} density="compact">
+                        <Fragment slot="extra">
+                          {/* The paper on the list is no longer the paper that was put
+                              there: worth a second look, which is the point of a list. */}
+                          {revisedSince(paper, paper.saved_at) && (
+                            <span class="pill reason">Revised since you saved</span>
+                          )}
+                          {paper.tags.map((name) => (
+                            <a class="pill lib-tag" href={`/saved?tag=${encodeURIComponent(name)}`}>
+                              {name}
+                            </a>
+                          ))}
+                          <span class="lib-note" title={paper.note ?? ''} hidden={!paper.note}>
+                            <Icon name="lucide:sticky-note" aria-hidden="true" />
+                            <span class="lbl">Has a note</span>
+                          </span>
+                          {/* One unit, so the two wrap to the next line together; the
+                              table dissolves it and places each as a cell. */}
+                          <span class="lib-tools">
+                            <LibraryStatus
+                              status={paper.status}
+                              tags={paper.tags}
+                              note={paper.note}
+                              title={title}
+                            />
+                            <button
+                              class="lib-edit"
+                              type="button"
+                              data-edit-library
+                              title="Tags and note"
+                              aria-label={`Tags and note for ${title}`}
+                            >
+                              <Icon name="lucide:pencil" aria-hidden="true" />
+                              <span class="lbl">Edit</span>
+                            </button>
+                          </span>
+                        </Fragment>
+                      </PaperRow>
+                    );
+                  })}
+                </ul>
+              );
+              if (!grouped) return list;
+              const count = counts?.[key] ?? rows.length;
+              // What is finished is kept, not shown: one line until the reader opens it.
+              return key === 'done' ? (
+                <details class="shelf" data-status-section={key} hidden={rows.length === 0}>
+                  <summary>
+                    <span class="shelf-name">{STATUS_LABEL[key]}</span>
+                    <span class="n" data-count-for={key}>
+                      {count}
+                    </span>
+                  </summary>
+                  {list}
+                </details>
+              ) : (
+                <section class="shelf" data-status-section={key} hidden={rows.length === 0}>
+                  <h2 class="shelf-title">
+                    <span class="shelf-name">{STATUS_LABEL[key]}</span>
+                    <span class="n" data-count-for={key}>
+                      {count}
+                    </span>
+                  </h2>
+                  {list}
+                </section>
+              );
+            })
+          }
+          <div data-library-none hidden>
+            <EmptyState
+              icon="lucide:check-check"
+              message="Nothing left on this tab."
+              action={{ href: '/saved', label: 'The whole list' }}
+            />
+          </div>
+        </SplitView>
+      </div>
     )
   }
+
+  {/* What a status change did, and a way back. Present from the start so the line is a
+      live region before anything is written to it. */}
+  <div class="lib-toast" data-library-toast>
+    <p role="status" data-library-message></p>
+    <button class="btn btn-ghost" type="button" data-library-undo hidden>Undo</button>
+  </div>
+  <LibraryEditor client:ondemand="[data-edit-library]" vocabulary={allTags} />
 </Base>
+
+<script>
+  import { initLibraryController } from '../lib/library-controller';
+
+  initLibraryController();
+</script>
 
 <style>
   .toolbar {
@@ -174,8 +299,6 @@ const filtered = Boolean(status || tag || q);
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem 1rem;
-    padding-bottom: var(--space-3);
-    border-bottom: 1px solid var(--line);
   }
   .tabs,
   .order {
@@ -184,18 +307,27 @@ const filtered = Boolean(status || tag || q);
     gap: 0.35rem;
   }
   .toolbar .pill,
+  .order .pill,
   .tagrow .pill {
     text-decoration: none;
     color: var(--muted);
   }
   .toolbar .pill:hover,
+  .order .pill:hover,
   .tagrow .pill:hover {
     color: var(--ink);
   }
   .toolbar .pill.on,
+  .order .pill.on,
   .tagrow .pill.on {
     background: var(--accent-soft);
+    border-color: transparent;
     color: var(--accent-ink);
+  }
+  /* A tab's number is part of its name, a step quieter than the word. */
+  .n {
+    font-variant-numeric: tabular-nums;
+    opacity: 0.75;
   }
   .find input {
     font: inherit;
@@ -213,17 +345,84 @@ const filtered = Boolean(status || tag || q);
   .tagrow {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 0.35rem;
     margin: 0.75rem 0 0;
   }
+  .tagrow .micro-label {
+    margin-right: 0.35rem;
+  }
+  /* The heading row directly above the list, as on the feed: what is showing on the left,
+     how it is shown on the right. */
+  .list-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    margin-top: var(--space-4);
+    padding-bottom: var(--space-3);
+    border-bottom: 1px solid var(--line);
+  }
+  .list-head :global(.view-switch) {
+    margin-left: auto;
+  }
   .count {
-    margin: 0.75rem 0 0;
+    margin: 0;
     color: var(--muted);
     font-size: var(--text-sm);
+    white-space: nowrap;
   }
   .feed {
     list-style: none;
     margin: 0;
     padding: 0;
+  }
+  .shelf[hidden] {
+    display: none;
+  }
+  .shelf-title,
+  .shelf summary {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    margin: 1.25rem 0 0.25rem;
+    color: var(--ink);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+  }
+  .shelf .n {
+    color: var(--muted);
+    font-weight: var(--weight-regular, 400);
+    opacity: 1;
+  }
+  .shelf summary {
+    width: fit-content;
+    cursor: pointer;
+    list-style: none;
+  }
+  .shelf summary::-webkit-details-marker {
+    display: none;
+  }
+  /* The closed shelf says it can be opened; the open one says it can be put away. */
+  .shelf summary::after {
+    content: 'Show';
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+  }
+  .shelf[open] summary::after {
+    content: 'Hide';
+  }
+  .shelf summary:hover::after {
+    color: var(--accent);
+  }
+  @media (max-width: 40rem) {
+    .find,
+    .find input {
+      width: 100%;
+    }
+    .grow {
+      display: none;
+    }
   }
 </style>
