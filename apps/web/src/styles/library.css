@@ -1,0 +1,249 @@
+/* The reading list's own pieces: the status control and the reader's tags and note on a
+   row, the same things under a previewed paper, and the line that reports a change.
+
+   A plain stylesheet rather than a component's scoped block, on purpose: half of what it
+   styles is built in the browser by lib/library-controller.ts (a tag chip after an edit,
+   the block in the preview pane), and markup made there carries no component scope. */
+
+/* The status control and the edit button travel together: at the far end of the chip
+   strip when there is room, and onto the next line as one when there is not. */
+.lib-tools {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 0.35rem;
+  margin-left: auto;
+}
+
+/* Status: three joined buttons, the current one filled. */
+.lib-status {
+  display: inline-flex;
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  overflow: hidden;
+}
+.lib-status button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  height: 1.6rem;
+  padding: 0 0.6rem;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+.lib-status button + button {
+  border-left: 1px solid var(--line);
+}
+.lib-status button:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.lib-status button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: var(--weight-medium);
+}
+.lib-status button:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+/* The control clips its corners, which would clip an outline drawn outside a button. */
+.lib-status button:focus-visible {
+  outline-offset: -2px;
+}
+.lib-status svg[data-icon] {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+
+.lib-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex-shrink: 0;
+  height: 1.6rem;
+  padding: 0 0.25rem;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+.lib-edit:hover {
+  color: var(--accent);
+}
+.lib-edit svg[data-icon] {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+
+/* The reader's own tags are outlined, so they never read as the paper's keywords, which
+   are filled. */
+.lib-tag {
+  border: 1px solid var(--line-strong);
+  color: var(--muted);
+  text-decoration: none;
+}
+.lib-tag:hover {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.lib-note {
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+}
+.lib-note[hidden] {
+  display: none;
+}
+.lib-note svg[data-icon] {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+.lib-note .lbl {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* On this page the status control ends the chip strip, so the row's Read link follows it
+   instead of taking the far end for itself. */
+ul[data-status-list] .tags .quick {
+  margin-left: 0;
+}
+
+/* Where a row is one line - the table, and the list beside the preview pane - the
+   buttons keep their icons and their names move to the tooltip; the tags and the note
+   are in the pane or one view away. */
+@media (min-width: 48rem) {
+  html[data-view='table'] ul[data-status-list] .lib-status .lbl,
+  html[data-view='table'] ul[data-status-list] .lib-edit .lbl {
+    display: none;
+  }
+  html[data-view='table'] ul[data-status-list] .lib-status button {
+    padding: 0 0.45rem;
+  }
+}
+@media (min-width: 80rem) {
+  html[data-split='on']:not([data-view]) .split ul[data-status-list] .lib-status .lbl,
+  html[data-split='on']:not([data-view]) .split ul[data-status-list] .lib-edit .lbl,
+  html[data-split='on']:not([data-view]) .split ul[data-status-list] .lib-tag,
+  html[data-split='on']:not([data-view]) .split ul[data-status-list] .lib-note {
+    display: none;
+  }
+  html[data-split='on']:not([data-view]) .split ul[data-status-list] .lib-status button {
+    padding: 0 0.45rem;
+  }
+}
+@media (max-width: 40rem) {
+  /* Finger-sized, on a line of their own under the chips, with the pencil alone so the
+     row's Read link fits beside them. */
+  .lib-tools {
+    margin-left: 0;
+  }
+  .lib-status button,
+  .lib-edit {
+    height: 2rem;
+  }
+  .lib-edit .lbl {
+    display: none;
+  }
+}
+
+/* In the preview pane, under the paper's actions: the same control with its names
+   showing, then what the reader wrote. Built by the controller from the row's record. */
+.pv-library {
+  display: grid;
+  justify-items: start;
+  gap: 0.6rem;
+  margin-top: 1rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+.pv-library-title {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--track-caps-wide);
+  text-transform: uppercase;
+}
+.pv-library .lib-status .lbl {
+  display: inline;
+}
+.pv-library-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0;
+}
+.pv-library-note {
+  max-width: 60ch;
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* What just happened, and a way back. Always in the document so its status line is a live
+   region before it is ever written to; shown only while it has something to say. */
+.lib-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(1.25rem + env(safe-area-inset-bottom));
+  z-index: var(--z-notice);
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  max-width: min(36rem, calc(100vw - 2rem));
+  padding: 0.5rem 0.6rem 0.5rem 1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 0.5rem);
+  transition:
+    opacity var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+.lib-toast[data-open] {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-50%, 0);
+}
+.lib-toast p {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lib-toast:not(:has(button:not([hidden]))) {
+  padding-right: 1rem;
+}
+.lib-toast button {
+  flex-shrink: 0;
+}
