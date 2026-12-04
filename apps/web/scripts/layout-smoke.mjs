@@ -1,8 +1,9 @@
 // Probe the layout preferences against the built site: the controls that are plain markup,
 // the presets in the settings drawer, the round trip through the account - a choice made
-// in one browser must be what a second browser paints first - and the preview pane:
-// selecting, the keyboard, the address, and titles staying links where there is no pane. None of this shows in a
-// screenshot of a page at rest.
+// in one browser must be what a second browser paints first - and the preview pane: on by
+// default, selecting, the keyboard, the address, turning it off and it staying off, and
+// titles staying links where there is no pane. None of this shows in a screenshot of a
+// page at rest.
 //
 // Run after `pnpm build`, with the API up (the feed needs rows, the sync needs an account):
 //   node scripts/layout-smoke.mjs
@@ -236,14 +237,10 @@ async function probeSplit(browser) {
     [...document.querySelectorAll('ul[data-views] li[data-paper-id]')].map((row) => row.dataset.paperId),
   );
 
-  // Off: the pane takes no room and a title is a link.
-  const before = await state();
-  record('with the split view off there is no pane', before.pane === 'none' && before.current === null);
-
-  await page.locator('[data-toggle-split]').click();
+  // The pane is the default: a browser with nothing stored gets it, holding the first paper.
   const opened = await settled(state, (value) => value.shown !== null);
   record(
-    'the Preview button opens the pane on the first paper, without writing the address',
+    'with nothing stored the pane shows the first paper, without writing the address',
     opened.split === 'on' && opened.pane === 'block' && opened.shown === ids[0] &&
       opened.current === ids[0] && opened.param === null,
     JSON.stringify(opened),
@@ -334,7 +331,41 @@ async function probeSplit(browser) {
     page.url(),
   );
 
-  // Below 80rem the stored choice changes nothing: a title is a link again.
+  // Turning it off is the one thing that is stored, and it stays off.
+  await page.goto(FEED, { waitUntil: 'load' });
+  await settled(state, (value) => value.shown !== null);
+  await page.locator('[data-toggle-split]').click();
+  const off = await settled(state, (value) => value.pane === 'none');
+  const offStored = (await localEnvelope(page))?.split ?? null;
+  record(
+    'the Preview button turns the pane off and that is what gets stored',
+    off.split === null && off.pane === 'none' && offStored === 'off',
+    `${JSON.stringify(off)}, stored: ${offStored}`,
+  );
+  await page.reload({ waitUntil: 'load' });
+  await page.waitForTimeout(600);
+  const stillOff = await state();
+  const pressed = await page.locator('[data-toggle-split]').getAttribute('aria-pressed');
+  await page.locator('ul[data-views] li[data-paper-id] a.title').first().click();
+  await page.waitForURL(/\/papers\//, { timeout: 8000 }).catch(() => {});
+  record(
+    'it stays off across a reload, and a title is a link again',
+    stillOff.split === null && stillOff.pane === 'none' && stillOff.current === null &&
+      pressed === 'false' && new URL(page.url()).pathname.startsWith('/papers/'),
+    `${JSON.stringify(stillOff)}, pressed ${pressed}, landed on ${new URL(page.url()).pathname}`,
+  );
+  await page.goto(FEED, { waitUntil: 'load' });
+  await page.locator('[data-toggle-split]').click();
+  const back = await settled(state, (value) => value.shown !== null);
+  const backStored = await localEnvelope(page);
+  record(
+    'pressing it again brings the pane back and stores nothing for it',
+    back.split === 'on' && back.pane === 'block' && back.shown === ids[0] &&
+      !('split' in (backStored ?? {})),
+    `${JSON.stringify(back)}, stored: ${JSON.stringify(backStored)}`,
+  );
+
+  // Below 80rem there is no room for a pane: a title is a link whatever is stored.
   await page.setViewportSize({ width: 1180, height: 900 });
   await page.goto(FEED, { waitUntil: 'load' });
   const narrow = await state();
