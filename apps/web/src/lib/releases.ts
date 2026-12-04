@@ -29,12 +29,28 @@ export function compareVersions(a: string, b: string): number {
  *
  * Someone with nothing stored has not seen the newest and is told about that one alone -
  * marking two dozen releases "New" on a first visit would mean nothing. A stored value
- * that is not a version is treated the same way.
+ * that is not a version is treated the same way, and so is one newer than every release
+ * there is: a number that was withdrawn (0.22.0 was first published as 1.0.0) would
+ * otherwise read as "seen everything" for as long as the real numbers stayed below it.
  */
 export function newSince(seen: string | null, versions: string[]): string[] {
   if (versions.length === 0) return [];
-  if (!parseVersion(seen)) return [versions[0]];
+  if (!hasSeen(seen, versions[0])) return [versions[0]];
   return versions.filter((version) => compareVersions(version, seen as string) > 0);
+}
+
+/**
+ * Whether the stored value is a version this reader can really have opened the changelog
+ * at: a version, and not one beyond the newest release.
+ */
+export function hasSeen(seen: string | null, newest: string): boolean {
+  return parseVersion(seen) !== null && compareVersions(seen as string, newest) <= 0;
+}
+
+/** Whether the newest release is one this reader has not opened the changelog at. */
+export function isUnseen(seen: string | null, newest: string): boolean {
+  if (!parseVersion(newest)) return false;
+  return !hasSeen(seen, newest) || compareVersions(newest, seen as string) > 0;
 }
 
 /**
