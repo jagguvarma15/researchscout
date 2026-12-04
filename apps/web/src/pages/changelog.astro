@@ -1,0 +1,127 @@
+---
+// What's new: every release, newest first, straight from src/data/releases.ts.
+//
+// The page is the same for everyone and carries nothing about the reader. Which releases
+// are new to them is worked out in the browser from the one they last opened this page at
+// (lib/releases.ts): the "New" marks are in the markup, hidden, and the script below
+// reveals the ones that apply and then records this visit - which is also what takes the
+// dot off the rail's entry.
+import Base from '../layouts/Base.astro';
+import { RELEASES, releaseDate } from '../data/releases';
+---
+
+<Base title="What's new" serif>
+  <div class="changelog">
+    <h1 class="heading">What's new</h1>
+    <p class="lede">Every release of ResearchScout, newest first.</p>
+
+    <div data-releases>
+      {
+        RELEASES.map((release) => (
+          <article class="release" data-release={release.version}>
+            <div class="release-head">
+              <span class="version">{release.version}</span>
+              <span class="new" hidden>
+                New
+              </span>
+              <time class="date" datetime={release.date}>
+                {releaseDate(release.date)}
+              </time>
+            </div>
+            <h2>{release.title}</h2>
+            <ul>
+              {release.highlights.map((highlight) => (
+                <li>{highlight}</li>
+              ))}
+            </ul>
+          </article>
+        ))
+      }
+    </div>
+  </div>
+</Base>
+
+<script>
+  import { markSeen, newSince, readSeen } from '../lib/releases';
+
+  // On every arrival, soft or hard: the page-load event fires for both, and this module
+  // itself runs only once per full load.
+  document.addEventListener('astro:page-load', () => {
+    const list = document.querySelector('[data-releases]');
+    if (!list) return;
+    const entries = [...list.querySelectorAll<HTMLElement>('[data-release]')];
+    const versions = entries.map((entry) => entry.dataset.release ?? '');
+    const fresh = new Set(newSince(readSeen(), versions));
+    for (const entry of entries) {
+      const mark = entry.querySelector<HTMLElement>('.new');
+      if (mark) mark.hidden = !fresh.has(entry.dataset.release ?? '');
+    }
+    if (versions[0]) markSeen(versions[0]);
+  });
+</script>
+
+<style>
+  .changelog {
+    max-width: 44rem;
+  }
+  .heading {
+    margin: 0 0 0.375rem;
+    font-family: var(--font-serif);
+    font-size: 2rem;
+    font-weight: var(--weight-medium);
+    line-height: 1.2;
+    letter-spacing: var(--track-tight);
+  }
+  .lede {
+    margin: 0 0 1.75rem;
+    color: var(--muted);
+  }
+  .release {
+    padding-bottom: 1.5rem;
+    margin-bottom: 1.5rem;
+    border-bottom: 1px solid var(--line);
+  }
+  .release:last-child {
+    padding-bottom: 0;
+    margin-bottom: 0;
+    border-bottom: 0;
+  }
+  .release-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.625rem;
+    margin-bottom: 0.375rem;
+  }
+  .version {
+    font-family: var(--font-serif);
+    font-size: 1.4rem;
+    font-weight: var(--weight-medium);
+    font-variant-numeric: tabular-nums;
+  }
+  .new {
+    padding: 1px 9px;
+    border-radius: var(--radius-full);
+    background: var(--accent);
+    color: var(--accent-contrast);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+  }
+  .date {
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+  h2 {
+    margin: 0 0 0.5rem;
+    font-size: 1.05rem;
+    font-weight: var(--weight-semibold);
+  }
+  ul {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin: 0;
+    padding-left: 1.2rem;
+    font-size: 0.95rem;
+  }
+</style>
