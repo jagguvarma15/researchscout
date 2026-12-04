@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import delete, null, select, update
+from sqlalchemy import Select, case, delete, func, null, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -91,27 +91,33 @@ def list_saved(
 ) -> list[SavedEntry]:
     """A user's reading list with its library fields, filtered and ordered.
 
-    ``sort`` is saved (recency of the save, the default), published, or title. The text
-    filter is a plain substring over titles - a library is tens of rows, not a corpus.
-    ``limit`` keeps only the first rows of that order: the feed's preview strip shows five,
-    and should not pay for hydrating the rest.
+    ``sort`` is saved (recency of the save, the default), published, title, or queue. The
+    queue is the order a reader works in: what they are in the middle of, then what waits,
+    then what is finished, newest save first within each - so its first row is the paper
+    to pick up next. The text filter is a plain substring over titles - a library is tens
+    of rows, not a corpus. ``limit`` keeps only the first rows of that order: the feed's
+    strip shows one, and should not pay for hydrating the rest.
     """
-    stmt = (
+    stmt = _narrowed(
         select(SavedPaperRow, PaperRow.title, PaperRow.published_at)
         .join(PaperRow, PaperRow.id == SavedPaperRow.paper_id)
-        .where(SavedPaperRow.user_sub == user_sub)
+        .where(SavedPaperRow.user_sub == user_sub),
+        tag=tag,
+        query=query,
     )
     if status:
         stmt = stmt.where(SavedPaperRow.status == status)
-    if tag:
-        stmt = stmt.where(SavedPaperRow.tags.op("?")(tag))
-    if query:
-        escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        stmt = stmt.where(PaperRow.title.ilike(f"%{escaped}%", escape="\\"))
     if sort == "published":
         stmt = stmt.order_by(PaperRow.published_at.desc())
     elif sort == "title":
         stmt = stmt.order_by(PaperRow.title.asc())
+    elif sort == "queue":
+        place = case(
+            (SavedPaperRow.status == "reading", 0),
+            (SavedPaperRow.status == "to-read", 1),
+            else_=2,
+        )
+        stmt = stmt.order_by(place, SavedPaperRow.saved_at.desc())
     else:
         stmt = stmt.order_by(SavedPaperRow.saved_at.desc())
     if limit is not None:
@@ -134,6 +140,41 @@ def list_saved(
             )
         )
     return entries
+
+
+def _narrowed[T: tuple[Any, ...]](
+    stmt: Select[T], *, tag: str | None, query: str | None
+) -> Select[T]:
+    """The tag and title filters, shared by the list and its counts so they cannot differ."""
+    if tag:
+        stmt = stmt.where(SavedPaperRow.tags.op("?")(tag))
+    if query:
+        escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        stmt = stmt.where(PaperRow.title.ilike(f"%{escaped}%", escape="\\"))
+    return stmt
+
+
+def saved_counts(
+    session: Session, user_sub: str, *, tag: str | None = None, query: str | None = None
+) -> dict[str, int]:
+    """How many of the reader's papers sit in each reading status.
+
+    Narrowed by the tag and the title search but not by status, so each number is what the
+    list would hold with that status chosen. Every status is present, zero included.
+    """
+    stmt = _narrowed(
+        select(SavedPaperRow.status, func.count())
+        .join(PaperRow, PaperRow.id == SavedPaperRow.paper_id)
+        .where(SavedPaperRow.user_sub == user_sub)
+        .group_by(SavedPaperRow.status),
+        tag=tag,
+        query=query,
+    )
+    counts = dict.fromkeys(SAVED_STATUSES, 0)
+    for status, count in session.execute(stmt).all():
+        if status in counts:
+            counts[status] = count
+    return counts
 
 
 def saved_tags(session: Session, user_sub: str) -> list[str]:
