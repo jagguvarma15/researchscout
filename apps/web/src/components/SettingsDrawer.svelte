@@ -304,8 +304,8 @@
           <div class="pair">
             <span class="sublabel">Preview pane</span>
             <div class="segmented" role="group" aria-label="Preview pane">
-              <button class:on={!prefs.split} aria-pressed={!prefs.split} style={seg(!prefs.split, 'split')} onclick={() => setSplit(null)}>Off</button>
-              <button class:on={prefs.split === 'on'} aria-pressed={prefs.split === 'on'} style={seg(prefs.split === 'on', 'split')} onclick={() => setSplit('on')}>On</button>
+              <button class:on={!prefs.split} aria-pressed={!prefs.split} style={seg(!prefs.split, 'split')} onclick={() => setSplit(null)}>On</button>
+              <button class:on={prefs.split === 'off'} aria-pressed={prefs.split === 'off'} style={seg(prefs.split === 'off', 'split')} onclick={() => setSplit('off')}>Off</button>
             </div>
           </div>
           <p class="hint">
