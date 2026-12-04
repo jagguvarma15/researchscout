@@ -15,6 +15,7 @@
   <span class="c-field">Field</span>
   <span class="c-cites">Cites</span>
   <span class="c-sig">Signal</span>
+  <span class="c-status">Status</span>
 </div>
 
 <style>
@@ -30,7 +31,7 @@
          gaps count the same as a row's. */
       grid-template-columns:
         [title] minmax(0, 1fr) [rev] auto [authors] 12rem [field] 4.75rem [cites] 3.25rem
-        var(--table-sig-col,) [save] 2rem var(--table-dismiss-col,);
+        var(--table-sig-col,) var(--table-status-col,) [save] 2rem var(--table-dismiss-col,);
       column-gap: 0.75rem;
       padding: 0 calc(0.9rem + 1px) 0.4rem;
       color: var(--muted);
@@ -61,16 +62,29 @@
       display: block;
       grid-column: sig;
     }
+    /* The same for the reading list's status column. */
+    .c-status {
+      display: none;
+    }
+    :global(html[data-view='table'] main:has(ul[data-views] [data-set-status])) .c-status {
+      display: block;
+      grid-column: status;
+    }
   }
   /* Beside the preview pane the rows drop to four columns (see PaperRow.astro); the
      legend drops with them. */
   @media (min-width: 80rem) {
     :global(html[data-split='on'][data-view='table'] .split) .table-head {
       grid-template-columns:
-        [title] minmax(0, 1fr) [rev] auto [field] 4.75rem [cites] 3.25rem
-        [save] 2rem;
+        [title] minmax(0, 1fr) [rev] auto [field] 4.75rem
+        var(--table-split-tail, [cites] 3.25rem) [save] 2rem;
     }
     :global(html[data-split='on'][data-view='table'] .split) .c-authors {
+      display: none;
+    }
+    /* Where the status has the citations' place (the reading list), so does its label. */
+    :global(html[data-split='on'][data-view='table'] main:has(ul[data-views] [data-set-status]) .split)
+      span.c-cites {
       display: none;
     }
     /* Doubled class: the rule above that shows the signal label on pages with a signal
