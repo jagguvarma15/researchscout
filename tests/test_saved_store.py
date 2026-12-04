@@ -8,6 +8,7 @@ from researchscout.store.papers import upsert_paper
 from researchscout.store.saved import (
     list_saved,
     save_paper,
+    saved_counts,
     saved_ids,
     saved_tags,
     unsave_paper,
@@ -136,3 +137,42 @@ def test_list_saved_limit_keeps_the_first_rows_of_the_order(session: Session) ->
     assert [entry.paper.title for entry in by_title] == ["Alpha", "Beta"]
     assert len(list_saved(session, "user-1", limit=1)) == 1
     assert len(list_saved(session, "user-1")) == 3
+
+
+def test_saved_counts_follow_the_tag_and_search_and_name_every_status(session: Session) -> None:
+    titles = ["Alpha Attention", "Beta Attention", "Gamma Spaces", "Delta Spaces"]
+    for index, title in enumerate(titles, start=1):
+        upsert_paper(session, _paper(f"2401.0000{index}", title=title))
+    _account(session, "user-1")
+    _account(session, "user-2")
+    for index in (1, 2, 3, 4):
+        save_paper(session, "user-1", f"arxiv:2401.0000{index}")
+    save_paper(session, "user-2", "arxiv:2401.00001")
+    update_saved(session, "user-1", "arxiv:2401.00001", {"status": "reading", "tags": ["rl"]})
+    update_saved(session, "user-1", "arxiv:2401.00002", {"status": "done", "tags": ["rl"]})
+
+    assert saved_counts(session, "user-1") == {"to-read": 2, "reading": 1, "done": 1}
+    assert saved_counts(session, "user-1", tag="rl") == {"to-read": 0, "reading": 1, "done": 1}
+    assert saved_counts(session, "user-1", query="spaces") == {
+        "to-read": 2,
+        "reading": 0,
+        "done": 0,
+    }
+    # Another reader's list is another reader's.
+    assert saved_counts(session, "user-2") == {"to-read": 1, "reading": 0, "done": 0}
+    assert saved_counts(session, "nobody") == {"to-read": 0, "reading": 0, "done": 0}
+
+
+def test_the_queue_order_puts_what_is_being_read_first(session: Session) -> None:
+    for index in (1, 2, 3):
+        upsert_paper(session, _paper(f"2401.0000{index}", title=f"P{index}"))
+    _account(session, "user-1")
+    for index in (1, 2, 3):
+        save_paper(session, "user-1", f"arxiv:2401.0000{index}")
+    update_saved(session, "user-1", "arxiv:2401.00003", {"status": "done"})
+    update_saved(session, "user-1", "arxiv:2401.00001", {"status": "reading"})
+
+    queue = [entry.paper.id for entry in list_saved(session, "user-1", sort="queue")]
+    assert queue == ["arxiv:2401.00001", "arxiv:2401.00002", "arxiv:2401.00003"]
+    first = list_saved(session, "user-1", sort="queue", limit=1)
+    assert [entry.status for entry in first] == ["reading"]
