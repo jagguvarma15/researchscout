@@ -248,6 +248,12 @@ async function shootLayouts(browser) {
     ['desktop-split-off', FEED, { width: 1440, height: 900 }, NO_PANE, null],
     ['desktop-search-table', '/search?q=attention', { width: 1280, height: 900 }, { view: 'table', ...NO_PANE }, null],
     ['desktop-foryou-cards', '/for-you', { width: 1280, height: 900 }, { view: 'cards', ...NO_PANE }, null],
+    // The reading list in the other arrangements: its table has a status column, and
+    // beside the pane the status takes the citations' place.
+    ['desktop-saved-list', '/saved', { width: 1280, height: 900 }, NO_PANE, null],
+    ['desktop-saved-table', '/saved', { width: 1280, height: 900 }, { view: 'table', ...NO_PANE }, null],
+    ['desktop-saved-table-split', '/saved', { width: 1440, height: 900 }, { view: 'table' }, null],
+    ['desktop-saved-cards', '/saved', { width: 1280, height: 900 }, { view: 'cards', ...NO_PANE }, null],
     ['phone-view-cards', FEED, { width: 390, height: 844 }, { view: 'cards' }, null],
     // No room for columns on a phone: the stored table choice must render as the list.
     ['phone-view-table', FEED, { width: 390, height: 844 }, { view: 'table' }, null],
@@ -338,7 +344,13 @@ async function shootSurfaces(browser, details) {
     ['phone-benchmarks', '/benchmarks', { width: 390, height: 900 }, null],
     ['desktop-models-sorted', '/models?sort=downloads', { width: 1280, height: 900 }, null],
     ['phone-models', '/models?sort=downloads', { width: 390, height: 900 }, null],
+    // The reading list as a browser with nothing stored gets it: shelves, the status
+    // control on each row, and the preview pane at 80rem and up.
     ['desktop-saved', '/saved', { width: 1280, height: 900 }, null],
+    ['desktop-saved-wide', '/saved', { width: 1440, height: 900 }, null],
+    ['desktop-saved-dark', '/saved', { width: 1440, height: 900 }, 'dark'],
+    ['desktop-saved-toread', '/saved?status=to-read', { width: 1440, height: 900 }, null],
+    ['phone-saved', '/saved', { width: 390, height: 844 }, null],
     ['desktop-search', '/search?q=attention', { width: 1280, height: 900 }, null],
     ['phone-search', '/search?q=attention', { width: 390, height: 844 }, null],
     ['desktop-frontier', '/trends', { width: 1280, height: 1000 }, null],
@@ -365,6 +377,55 @@ async function shootSurfaces(browser, details) {
     await page.screenshot({ path: `${OUT}/${name}.png`, fullPage: false });
     await context.close();
     console.log(`captured ${name}`);
+  }
+}
+
+// The reading list's editor, open, and its Done shelf opened. Nothing is changed: the
+// editor is shot and closed without saving. Skipped by name when nothing is saved.
+async function shootLibrary(browser) {
+  const names = ['desktop-saved-editor', 'phone-saved-editor', 'desktop-saved-done-open'];
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await context.addInitScript(() =>
+    localStorage.setItem('rs-prefs', JSON.stringify({ v: 2, split: 'off' })),
+  );
+  const page = await context.newPage();
+  try {
+    await page.goto(`${BASE}/saved`, { waitUntil: 'load' });
+    await page.waitForTimeout(900);
+    const edit = page.locator('ul[data-status-list] [data-edit-library]').first();
+    if ((await edit.count()) === 0) {
+      for (const name of names) console.log(`skipped ${name}: nothing saved (API down or empty)`);
+      return;
+    }
+    for (const [name, viewport] of [
+      ['desktop-saved-editor', { width: 1280, height: 900 }],
+      ['phone-saved-editor', { width: 390, height: 844 }],
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.reload({ waitUntil: 'load' });
+      await page.waitForTimeout(700);
+      await edit.click();
+      await page.waitForSelector('.library-card', { timeout: 8000 });
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: `${OUT}/${name}.png`, fullPage: false });
+      console.log(`captured ${name}`);
+      await page.keyboard.press('Escape');
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForTimeout(700);
+    const done = page.locator('details[data-status-section="done"]:not([hidden])');
+    if ((await done.count()) === 0) {
+      console.log('skipped desktop-saved-done-open: nothing marked done');
+      return;
+    }
+    await done.locator('summary').click();
+    await done.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `${OUT}/desktop-saved-done-open.png`, fullPage: false });
+    console.log('captured desktop-saved-done-open');
+  } finally {
+    await context.close();
   }
 }
 
@@ -459,6 +520,7 @@ try {
   await shootLayouts(browser);
   await shootSurfaces(browser, await discoverDetails());
   await shootViews(browser);
+  await shootLibrary(browser);
   await browser.close();
 } finally {
   server.kill();
