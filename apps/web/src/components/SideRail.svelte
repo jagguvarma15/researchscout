@@ -26,7 +26,7 @@
   import { onDestroy, type Component } from 'svelte';
 
   import { lockBodyScroll, trapFocus } from '../lib/overlay';
-  import { compareVersions, parseVersion, readSeen } from '../lib/releases';
+  import { isUnseen, readSeen } from '../lib/releases';
 
   let {
     current,
@@ -47,12 +47,7 @@
   // On the changelog itself there is nothing to announce - the page is marking it seen.
   let unseen = $state(false);
   $effect(() => {
-    if (!parseVersion(release) || current === CHANGELOG) {
-      unseen = false;
-      return;
-    }
-    const seen = readSeen();
-    unseen = !parseVersion(seen) || compareVersions(release, seen as string) > 0;
+    unseen = current !== CHANGELOG && isUnseen(readSeen(), release);
   });
 
   // Grouped rather than listed: the rail carries three different kinds of destination now, and
