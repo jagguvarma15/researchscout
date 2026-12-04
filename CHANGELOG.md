@@ -1,0 +1,191 @@
+# Changelog
+
+Every release of ResearchScout, newest first.
+
+Generated from `apps/web/src/data/releases.ts` by `node scripts/changelog.mjs` in
+`apps/web`. Edit that file, not this one; the web tests fail when they differ.
+
+## 1.0.0 - 3 December 2026
+
+**Speed, layouts and versioning**
+
+- Three feed views: list, cards and table
+- A preview pane beside the list on wide screens
+- Layout presets that follow your account
+- Paper version tracking with revision history
+- Named saved views
+- Faster page loads across the site
+- This page, and the version in the footer
+
+## 0.21.0 - 20 October 2026
+
+**Rolling retention and k-means topics**
+
+- The index keeps a rolling window of papers instead of growing without end
+- Topics are clustered with a method sized to the window, so their number tracks the field
+- Fewer false alarms when arXiv throttles the pipeline
+
+## 0.20.0 - 5 September 2026
+
+**Richer trends**
+
+- One chart style across topics and the frontier page
+- Each trends page says how fresh its data is
+
+## 0.19.0 - 4 September 2026
+
+**For You, faster**
+
+- The For You feed renders several times faster
+- Choose a 7, 30 or 90 day window
+- A line saying what the feed is tuned by: interests, saved papers and reads
+
+## 0.18.0 - 3 September 2026
+
+**Digests, enhanced**
+
+- The archive splits into weekly digests and daily reports
+- Each paper in an issue says why it ranked, and can be saved from the issue
+- A For You section at the end of a fresh weekly issue
+- Math renders in issue prose
+
+## 0.17.0 - 30 August 2026
+
+**What Scout read**
+
+- Every AI answer says how many papers it read, how many it cited, and how long it took
+- A deep ask shows the sub-questions it was split into
+- An answer interrupted by an error keeps what was already written
+- A notice when the day’s AI quota is spent; fast answers keep working
+
+## 0.16.0 - 29 August 2026
+
+**Library, search and the frontier**
+
+- A search page with matched terms and filters
+- The reading list becomes a library: status, tags, notes, and BibTeX or CSV export
+- Related papers on every paper page: references, citing papers and similar work
+- Scout remembers the conversation, and can be pinned to one paper
+- The frontier page: state of the art over time for the headline benchmarks
+- An Atom feed of new issues
+
+## 0.15.0 - 27 August 2026
+
+**Accounts kept apart**
+
+- Each account has its own profile, reading list and history
+- Scout conversations no longer carry over between accounts on a shared browser
+
+## 0.14.0 - 23 August 2026
+
+**Editorial reading**
+
+- A serif for titles, abstracts and issues
+- One signal meter on every list, read relative to the list it is in
+- Topic pages with sparklines and trend badges
+- Sortable model and benchmark tables that show their scale
+
+## 0.13.0 - 23 August 2026
+
+**Members only, and steadier under quota**
+
+- The site is open to members with an entry code
+- Digests and topics still publish when the AI quota runs out
+- Keywords for papers that arrived without them
+
+## 0.12.0 - 20 August 2026
+
+**A hosted backend**
+
+- The backend runs on a hosted service instead of one machine
+- The daily pipeline follows arXiv’s own schedule, so new papers land the morning they are announced
+- A status section on the about page
+
+## 0.11.0 - 8 August 2026
+
+**One shared interface**
+
+- Every list of papers looks and behaves the same
+- When something fails to load, the page says what and offers a retry
+- A skip link, one heading per page, and other accessibility repairs
+
+## 0.10.0 - 8 August 2026
+
+**Phone, settings and motion**
+
+- A phone layout, and the site installs as an app
+- Settings: accent, text size, density, motion and feed defaults
+- Avatars
+- Page transitions and small animations, all of which respect reduced motion
+
+## 0.9.0 - 6 August 2026
+
+**Models, benchmarks and a steadier pipeline**
+
+- A catalogue of AI models and benchmarks, linked to the papers behind them
+- The index narrows to computing, statistics and mathematics
+- Scout conversations survive a reload
+
+## 0.8.0 - 4 August 2026
+
+**Accounts and one field for everything**
+
+- Sign in, with terms, a privacy notice, a data export and account deletion
+- One field in the header searches papers and asks Scout
+- A side rail for navigation and a built-in reader
+
+## 0.7.0 - 1 August 2026
+
+**Scout**
+
+- The chat becomes Scout, with results shown as cards
+- Slash commands, keyword suggestions as you type, and a stop button
+- An about page listing every data source and its licence
+
+## 0.6.0 - 31 July 2026
+
+**Instant answers and web import**
+
+- Fast answers assembled from the papers themselves, with no model call
+- Search the web for a paper the index lacks and import it
+- Keywords on every paper
+
+## 0.5.0 - 31 July 2026
+
+**Streaming ingestion**
+
+- New papers are categorized and given keywords as they arrive
+- A daily report with five papers to read
+
+## 0.4.0 - 29 July 2026
+
+**Better retrieval, more signals**
+
+- Answers quote the passage they rest on, from the full text where it is available
+- Discussion and adoption signals beside citations
+- Topics keep their identity from week to week and show whether they are rising
+- For You explains each suggestion
+
+## 0.3.0 - 28 July 2026
+
+**Filters, math and a reader**
+
+- Filter by field, technique, date, author, venue and citations; every filter is a link
+- Math in titles and abstracts is typeset
+- Read the PDF without leaving the site
+
+## 0.2.0 - 26 July 2026
+
+**Signals, topics and For You**
+
+- Papers ranked by momentum across several signals, not citations alone
+- Emerging topics clustered from recent papers
+- A For You feed built from your interests
+
+## 0.1.0 - 12 July 2026
+
+**First release**
+
+- A feed of new arXiv papers
+- Search, and answers that cite the papers they draw on
+- Saved papers and a weekly digest
