@@ -74,3 +74,19 @@ export function issueSummary(itemCount: number): string {
   if (itemCount <= 0) return '';
   return `${itemCount} paper${itemCount === 1 ? '' : 's'}`;
 }
+
+/**
+ * The reading list as a tally for the feed's one-line strip: what is under way and what
+ * waits, with nothing said about a zero. A list that is all read says so; an empty or
+ * unknown one says nothing, and the strip leaves the tally out.
+ */
+export function readingSummary(counts: Record<string, number> | undefined): string {
+  const reading = counts?.reading ?? 0;
+  const waiting = counts?.['to-read'] ?? 0;
+  const done = counts?.done ?? 0;
+  const parts: string[] = [];
+  if (reading > 0) parts.push(`${reading} reading`);
+  if (waiting > 0) parts.push(`${waiting} to read`);
+  if (parts.length === 0 && done > 0) return `all ${done} read`;
+  return parts.join(', ');
+}
