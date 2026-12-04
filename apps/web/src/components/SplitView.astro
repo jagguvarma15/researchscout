@@ -1,7 +1,8 @@
 ---
-// A list with a preview pane beside it. Wrap a paper list in this and, when the reader has
-// the split view on (html[data-split='on'], set before first paint) and the window is at
-// least 80rem wide, the list narrows to a column and a pane holds the selected paper.
+// A list with a preview pane beside it. Wrap a paper list in this and, unless the reader
+// turned the pane off (html[data-split='on'] is set before first paint for everyone who
+// has not), at 80rem and wider the list narrows to a column and a pane holds the selected
+// paper.
 // Anywhere else the wrapper is invisible: the pane is display: none and the list is the
 // page it always was.
 //
@@ -20,6 +21,21 @@
         heard: a live region has to exist before its text changes. */}
     <p class="pane-status" role="status" data-preview-status></p>
     <div class="pane-body" data-preview-body>
+      {/* What the pane shows until the first paper arrives - it always opens on the first
+          row, so its resting text would only flash. The controller's first fill replaces
+          everything in here; the resting text below is kept for when the reader closes the
+          preview, and shows only once it is alone. */}
+      <div class="pane-skeleton" aria-hidden="true" data-preview-skeleton>
+        <span class="sk sk-kicker"></span>
+        <span class="sk sk-title"></span>
+        <span class="sk sk-title short"></span>
+        <span class="sk sk-line"></span>
+        <span class="sk sk-rule"></span>
+        <span class="sk sk-line"></span>
+        <span class="sk sk-line"></span>
+        <span class="sk sk-line"></span>
+        <span class="sk sk-line short"></span>
+      </div>
       <div class="pane-empty" data-preview-empty>
         <p class="pane-kicker">Preview</p>
         <p class="pane-lede">Pick a paper from the list to read its abstract here.</p>
@@ -79,6 +95,39 @@
   /* Set by the controller only when a fetch is slow enough to notice. */
   .pane-body:global(.loading) {
     opacity: 0.55;
+  }
+  .pane-empty {
+    display: none;
+  }
+  .pane-empty:only-child {
+    display: block;
+  }
+  /* Still, on purpose: a shimmer on half the page would be the loudest thing on it, and
+     the wait it covers is a fraction of a second. */
+  .pane-skeleton {
+    display: grid;
+    gap: 0.7rem;
+  }
+  .sk {
+    display: block;
+    height: 0.8rem;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+  }
+  .sk-kicker {
+    width: 5rem;
+    height: 0.6rem;
+  }
+  .sk-title {
+    height: 1.5rem;
+  }
+  .sk-rule {
+    height: 1px;
+    margin: 0.5rem 0;
+    background: var(--line);
+  }
+  .sk.short {
+    width: 62%;
   }
   .pane-kicker {
     margin: 0 0 0.5rem;
