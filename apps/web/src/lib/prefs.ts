@@ -19,11 +19,13 @@ export type Density = 'compact';
 export type Motion = 'reduced';
 export type ThemeChoice = 'light' | 'dark' | 'system';
 // Layout. As with appearance, each key names only the departures from the default: no
-// `view` is the list, no `width` is the wide page, no `rail` is the open rail.
+// `view` is the list, no `width` is the wide page, no `rail` is the open rail, and no
+// `split` is the preview pane showing - the pane is on unless the reader turned it off.
+// (It used to be the other way round and stored 'on'; that value is read as the default.)
 export type View = 'cards' | 'table';
 export type Width = 'focused';
 export type Rail = 'collapsed';
-export type Split = 'on';
+export type Split = 'off';
 
 export interface Prefs {
   accent?: Accent;
@@ -43,12 +45,21 @@ export const MOTIONS: readonly Motion[] = ['reduced'];
 export const VIEWS: readonly View[] = ['cards', 'table'];
 export const WIDTHS: readonly Width[] = ['focused'];
 export const RAILS: readonly Rail[] = ['collapsed'];
-export const SPLITS: readonly Split[] = ['on'];
+export const SPLITS: readonly Split[] = ['off'];
 
 // One row per preference: the envelope key, the values it may hold, and the html data
 // attribute the stylesheets key on. theme-script.js carries the same table by hand, and
 // theme-twin.test.ts fails when the two disagree.
-const FIELDS: readonly { key: keyof Prefs; allowed: readonly string[]; attr: string }[] = [
+//
+// `unset` is for a preference whose default is the thing the stylesheets key on: the
+// attribute carries that value while nothing is stored, and a stored value removes it.
+// The preview pane is the one such row - every rule reads html[data-split='on'].
+const FIELDS: readonly {
+  key: keyof Prefs;
+  allowed: readonly string[];
+  attr: string;
+  unset?: string;
+}[] = [
   { key: 'accent', allowed: ACCENTS, attr: 'accent' },
   { key: 'fontSize', allowed: FONT_SIZES, attr: 'fontsize' },
   { key: 'density', allowed: DENSITIES, attr: 'density' },
@@ -56,7 +67,7 @@ const FIELDS: readonly { key: keyof Prefs; allowed: readonly string[]; attr: str
   { key: 'view', allowed: VIEWS, attr: 'view' },
   { key: 'width', allowed: WIDTHS, attr: 'width' },
   { key: 'rail', allowed: RAILS, attr: 'rail' },
-  { key: 'split', allowed: SPLITS, attr: 'split' },
+  { key: 'split', allowed: SPLITS, attr: 'split', unset: 'on' },
 ];
 
 export const PREFS_KEY = 'rs-prefs';
@@ -126,7 +137,8 @@ export function accountPrefsAttribute(stored: unknown): string {
 export function applyPrefAttributes(prefs: Prefs): void {
   const root = document.documentElement;
   for (const field of FIELDS) {
-    const value = prefs[field.key];
+    const stored = prefs[field.key];
+    const value = field.unset === undefined ? stored : stored ? undefined : field.unset;
     if (value) root.setAttribute(`data-${field.attr}`, value);
     else root.removeAttribute(`data-${field.attr}`);
   }
