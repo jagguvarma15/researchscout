@@ -9,7 +9,9 @@ import { subjectLabel, TOPICS } from './taxonomy';
 /** How the list was arranged. Width and the rail belong to the window, not to a view. */
 export interface ViewLayout {
   view?: 'cards' | 'table' | null;
-  split?: 'on' | null;
+  /* 'off' when the view hides the preview pane. 'on' is what views saved before the
+     pane became the default carry; it reads the same as nothing. */
+  split?: 'off' | 'on' | null;
 }
 
 export interface SavedView {
@@ -83,13 +85,18 @@ export function layoutOf(prefs: Pick<Prefs, 'view' | 'split'>): ViewLayout | nul
   return layout.view || layout.split ? layout : null;
 }
 
+/** Whether a stored layout hides the preview pane: 'off', or null for the default. */
+export function splitOf(layout: ViewLayout | null): 'off' | null {
+  return layout?.split === 'off' ? 'off' : null;
+}
+
 export function sameLayout(a: ViewLayout | null, b: ViewLayout | null): boolean {
-  return (a?.view ?? null) === (b?.view ?? null) && (a?.split ?? null) === (b?.split ?? null);
+  return (a?.view ?? null) === (b?.view ?? null) && splitOf(a) === splitOf(b);
 }
 
 export function layoutLabel(layout: ViewLayout | null): string {
   const base = layout?.view === 'cards' ? 'Cards' : layout?.view === 'table' ? 'Table' : 'List';
-  return layout?.split === 'on' ? `${base} with preview` : base;
+  return splitOf(layout) === 'off' ? `${base} without preview` : base;
 }
 
 function listed(values: string[]): string {
