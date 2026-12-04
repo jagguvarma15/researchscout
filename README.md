@@ -115,6 +115,15 @@ the corpus, so compare the before/after delta rather than the absolutes, and upd
 point. `scout eval draft` seeds new known-item cases; rewrite the drafted titles into real
 questions before trusting them.
 
+**Versions and releases.** The API and the web app carry one version number, in
+`pyproject.toml`, `researchscout/__init__.py` and `apps/web/package.json`; tests on both
+sides fail when they disagree. `apps/web/src/data/releases.ts` is the release list the
+site's What's new page renders, and [CHANGELOG.md](CHANGELOG.md) is generated from it with
+`node scripts/changelog.mjs` in `apps/web`. To release: add the entry, bump the three
+version lines, regenerate the changelog, merge, and then run `make release` from an
+up-to-date main - it tags `vX.Y.Z` and publishes the GitHub release with that entry as its
+notes. `make release DRY_RUN=1` runs every check and publishes nothing.
+
 ## Deploying
 
 The public site is the frontend on Vercel plus the backend on Railway - both build from
