@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from researchscout.answer import FastEntry
 from researchscout.retrieve.search import ScoredPaper
@@ -150,6 +150,8 @@ class SavedList(BaseModel):
     items: list[SavedPaperItem]
     # Every tag the reader uses, for the chips over the library.
     tags: list[str] = []
+    # Papers per reading status under the same tag and search, for the tabs.
+    counts: dict[str, int] = {}
 
 
 class HighlightRectBody(BaseModel):
@@ -356,7 +358,14 @@ class PrefsEnvelope(BaseModel):
     view: Literal["cards", "table"] | None = None
     width: Literal["focused"] | None = None
     rail: Literal["collapsed"] | None = None
-    split: Literal["on"] | None = None
+    # The preview pane shows unless it was turned off, so "off" is the one value kept.
+    # "on" is what a page loaded before that change still sends; it means the default.
+    split: Literal["on", "off"] | None = None
+
+    @field_validator("split")
+    @classmethod
+    def _the_pane_is_the_default(cls, value: str | None) -> str | None:
+        return None if value == "on" else value
 
     def stored(self) -> dict[str, Any]:
         """The JSON to keep: the web app's own key names, defaults left out."""
@@ -387,7 +396,13 @@ class ViewLayout(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     view: Literal["cards", "table"] | None = None
-    split: Literal["on"] | None = None
+    # As in the preferences: "off" hides the preview pane, "on" is the default spelled out.
+    split: Literal["on", "off"] | None = None
+
+    @field_validator("split")
+    @classmethod
+    def _the_pane_is_the_default(cls, value: str | None) -> str | None:
+        return None if value == "on" else value
 
     def stored(self) -> dict[str, Any] | None:
         """The JSON to keep, or None for the plain list."""
