@@ -28,9 +28,11 @@ describe('presets', () => {
 describe('activePreset', () => {
   it('finds the preset the preferences amount to', () => {
     expect(activePreset({})?.id).toBe('classic');
-    expect(activePreset({ width: 'focused' })?.id).toBe('editorial');
-    expect(activePreset({ view: 'table', rail: 'collapsed', split: 'on' })?.id).toBe('dense');
-    expect(activePreset({ view: 'cards', width: 'focused', rail: 'collapsed' })?.id).toBe('focus');
+    expect(activePreset({ width: 'focused', split: 'off' })?.id).toBe('editorial');
+    expect(activePreset({ view: 'table', rail: 'collapsed' })?.id).toBe('dense');
+    expect(
+      activePreset({ view: 'cards', width: 'focused', rail: 'collapsed', split: 'off' })?.id
+    ).toBe('focus');
   });
 
   it('ignores appearance: an accent does not make a layout custom', () => {
@@ -41,6 +43,7 @@ describe('activePreset', () => {
 
   it('is null once any one layout value is changed by hand', () => {
     expect(activePreset({ view: 'cards' })).toBeNull();
-    expect(activePreset({ view: 'table', rail: 'collapsed' })).toBeNull();
+    expect(activePreset({ view: 'table', rail: 'collapsed', split: 'off' })).toBeNull();
+    expect(activePreset({ width: 'focused' })).toBeNull();
   });
 });
