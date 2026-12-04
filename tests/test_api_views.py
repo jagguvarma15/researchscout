@@ -47,6 +47,17 @@ def test_create_then_list_in_order(session: Session) -> None:
     assert names == ["RL radar", "Weekend"]
 
 
+def test_a_view_keeps_the_preview_pane_only_when_it_is_off(session: Session) -> None:
+    client = _client(session)
+    off = client.post("/v1/me/views", json={"name": "No pane", "layout": {"split": "off"}})
+    assert off.json()["layout"] == {"view": None, "split": "off"}
+    # "on" is the default spelled out, so there is no layout to keep.
+    on = client.post("/v1/me/views", json={"name": "Pane", "layout": {"split": "on"}})
+    assert on.json()["layout"] is None
+    bad = client.post("/v1/me/views", json={"name": "x", "layout": {"split": "x"}})
+    assert bad.status_code == 422
+
+
 def test_a_taken_name_and_a_full_shelf_are_conflicts_with_codes(session: Session) -> None:
     client = _client(session)
     client.post("/v1/me/views", json={"name": "RL radar"})
