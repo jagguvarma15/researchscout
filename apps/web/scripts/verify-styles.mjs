@@ -26,6 +26,7 @@ const SENTINELS = [
   ['AvatarArt', '.owl-avatar.svelte-'],
   ['AvatarPicker', '.avatar-grid.svelte-'],
   ['ViewsMenu', '.trigger-label.svelte-'],
+  ['LibraryEditor', '.library-card.svelte-'],
 ];
 
 let css = '';
