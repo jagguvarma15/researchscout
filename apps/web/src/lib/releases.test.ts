@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   apiTooOld,
   compareVersions,
+  hasSeen,
+  isUnseen,
   newSince,
   parseVersion,
   shortSha,
@@ -45,8 +47,20 @@ describe('what a reader has not seen', () => {
     expect(newSince('not a version', versions)).toEqual(['1.1.0']);
   });
 
-  it('is nothing when a later build was seen and this one is older', () => {
-    expect(newSince('2.0.0', versions)).toEqual([]);
+  it('is the newest alone when the stored number is beyond every release', () => {
+    // A number that was published and then withdrawn must not read as "seen it all".
+    expect(newSince('2.0.0', versions)).toEqual(['1.1.0']);
+  });
+
+  it('answers for the newest release alone, as the rail asks it', () => {
+    expect(isUnseen(null, '0.22.1')).toBe(true);
+    expect(isUnseen('0.21.0', '0.22.1')).toBe(true);
+    expect(isUnseen('0.22.1', '0.22.1')).toBe(false);
+    expect(isUnseen('1.0.0', '0.22.1')).toBe(true);
+    expect(isUnseen('junk', '0.22.1')).toBe(true);
+    expect(isUnseen(null, 'not a version')).toBe(false);
+    expect(hasSeen('0.22.1', '0.22.1')).toBe(true);
+    expect(hasSeen('1.0.0', '0.22.1')).toBe(false);
   });
 
   it('is nothing when there are no releases', () => {
