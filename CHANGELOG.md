@@ -5,6 +5,16 @@ Every release of ResearchScout, newest first.
 Generated from `apps/web/src/data/releases.ts` by `node scripts/changelog.mjs` in
 `apps/web`. Edit that file, not this one; the web tests fail when they differ.
 
+## 0.23.0 - 3 December 2026
+
+**Preview by default, a calmer home page**
+
+- The preview pane is on by default on wide screens; the Preview button turns it off, and off is remembered
+- The feed heading and the list, cards and table switch sit directly above the list
+- Rows beside the preview pane are tighter: title, authors and one line of keywords
+- The reading list on the home page is one line: what you are reading, how much is waiting, and the next paper
+- Presets follow: Classic and Dense keep the preview, Editorial and Focus turn it off
+
 ## 0.22.1 - 3 December 2026
 
 **Version numbering corrected**
