@@ -56,6 +56,7 @@ def _library(count: int) -> list[SavedEntry]:
 def test_a_large_listing_is_gzipped(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(saved_router, "list_saved", lambda *a, **k: _library(20))
     monkeypatch.setattr(saved_router, "saved_tags", lambda *a: [])
+    monkeypatch.setattr(saved_router, "saved_counts", lambda *a, **k: {})
     client = _client()
     with client.stream("GET", "/v1/me/saved", headers={"accept-encoding": "gzip"}) as response:
         assert response.status_code == 200
@@ -72,6 +73,7 @@ def test_a_caller_that_does_not_ask_for_gzip_gets_plain_json(
 ) -> None:
     monkeypatch.setattr(saved_router, "list_saved", lambda *a, **k: _library(20))
     monkeypatch.setattr(saved_router, "saved_tags", lambda *a: [])
+    monkeypatch.setattr(saved_router, "saved_counts", lambda *a, **k: {})
     response = _client().get("/v1/me/saved", headers={"accept-encoding": "identity"})
     assert response.status_code == 200
     assert "content-encoding" not in response.headers
