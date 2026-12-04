@@ -5,7 +5,14 @@ Every release of ResearchScout, newest first.
 Generated from `apps/web/src/data/releases.ts` by `node scripts/changelog.mjs` in
 `apps/web`. Edit that file, not this one; the web tests fail when they differ.
 
-## 1.0.0 - 3 December 2026
+## 0.22.1 - 3 December 2026
+
+**Version numbering corrected**
+
+- The release briefly shown as 1.0.0 is 0.22.0; the project stays on 0.x for now
+- The new-release mark shows again for anyone who opened this page under the old number
+
+## 0.22.0 - 3 December 2026
 
 **Speed, layouts and versioning**
 
