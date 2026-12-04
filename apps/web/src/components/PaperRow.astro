@@ -27,7 +27,9 @@ import 'katex/dist/katex.min.css';
 //   switched by html[data-view] inside a list that opts in with data-views. The table
 //   places cells by class (.title, .authors, .rev, .badge-primary, .cites, .sig, the save
 //   button, .dismiss), so each of those must stay one element that is a child of
-//   .row-head, .meta or .tags.
+//   .row-head, .meta or .tags. A page may bring two more cells through the extra slot -
+//   .lib-status and .lib-edit, the reading list's, together in a .lib-tools wrapper - and
+//   the table gives them columns only where a row has them.
 // - A revised paper carries its mark twice in .rev: the phrase the list writes
 //   ("v3, revised Nov 30") and the short form a table cell has room for ("v3"). Exactly
 //   one is visible at a time and the phrase is the one a screen reader always hears.
@@ -284,6 +286,11 @@ const revision = versionLabel(paper);
     align-items: flex-start;
     gap: 0.5rem;
   }
+  /* The save button is taller than a line of title. Pulled in by the difference, it sits
+     level with the first line and a one-line title no longer leaves a gap under it. */
+  .row-head > :global(.save-wrap) {
+    margin: -0.25rem 0;
+  }
   /* The title wins the row by contrast: a step up and tighter, while everything under it
      drops to the caption size - hierarchy from difference, not from size alone. */
   .title {
@@ -468,10 +475,10 @@ const revision = versionLabel(paper);
   /* View modes -------------------------------------------------------------------------
      Cards and table are this same markup re-arranged, chosen by the reader
      (html[data-view], set before first paint by the pre-paint script) and applied only
-     inside a list that opts in with data-views - the feed, search and For You. Lists whose
-     rows carry their own controls (the reading list) or sit inside another page's flow
-     (a digest's coda) stay lists. :global because the attribute is on <html> and the list
-     element belongs to the page, both outside this component's scope. */
+     inside a list that opts in with data-views - the feed, search, For You and the reading
+     list. A list that sits inside another page's flow (a digest's coda) stays a list.
+     :global because the attribute is on <html> and the list element belongs to the page,
+     both outside this component's scope. */
 
   /* Cards: a grid of surfaces. The floor is min(100%, 19rem) so a phone gets one column
      instead of a 19rem card overflowing it. */
@@ -542,12 +549,12 @@ const revision = versionLabel(paper);
     }
     :global(html[data-view='table'] ul[data-views]) .row {
       display: grid;
-      /* The signal and dismiss columns exist only on pages that have them: the page's
-         <main> sets the two properties below when any row carries one, and an unset
+      /* The signal, status and dismiss columns exist only on pages that have them: the
+         page's <main> sets the properties below when any row carries one, and an unset
          property contributes nothing to the template. */
       grid-template-columns:
         [title] minmax(0, 1fr) [rev] auto [authors] 12rem [field] 4.75rem [cites] 3.25rem
-        var(--table-sig-col,) [save] 2rem var(--table-dismiss-col,);
+        var(--table-sig-col,) var(--table-status-col,) [save] 2rem var(--table-dismiss-col,);
       column-gap: 0.75rem;
       align-items: center;
       margin: 0;
@@ -648,6 +655,24 @@ const revision = versionLabel(paper);
     :global(html[data-view='table'] ul[data-views]) .row-head > :global(.save-wrap) {
       grid-column: save;
       grid-row: 1;
+      margin: 0;
+    }
+    /* The reading list's two cells, which arrive through the extra slot in a wrapper of
+       their own; the wrapper dissolves like the row's other wrappers do. */
+    :global(html[data-view='table'] ul[data-views]) .tags > :global(.lib-tools) {
+      display: contents;
+    }
+    :global(html[data-view='table'] ul[data-views]) .tags :global(.lib-status) {
+      grid-column: status;
+      grid-row: 1;
+      justify-self: start;
+    }
+    :global(html[data-view='table'] ul[data-views]) .tags :global(.lib-edit) {
+      grid-column: edit;
+      grid-row: 1;
+    }
+    :global(html[data-view='table'] main:has(ul[data-views] [data-set-status])) {
+      --table-status-col: [status] 5.5rem [edit] 1.5rem;
     }
     :global(html[data-view='table'] main:has(ul[data-views] .sig)) {
       --table-sig-col: [sig] 5.75rem;
@@ -700,8 +725,18 @@ const revision = versionLabel(paper);
        all three are in the pane or one view switch away - and the title gets the room. */
     :global(html[data-split='on'][data-view='table'] .split ul[data-views]) .row {
       grid-template-columns:
-        [title] minmax(0, 1fr) [rev] auto [field] 4.75rem [cites] 3.25rem
-        [save] 2rem;
+        [title] minmax(0, 1fr) [rev] auto [field] 4.75rem
+        var(--table-split-tail, [cites] 3.25rem) [save] 2rem;
+    }
+    /* On the reading list the status takes the citations' place: it is what that list is
+       sorted and scanned by, and the count is in the pane. The edit button is there too. */
+    :global(html[data-split='on'][data-view='table'] main:has(ul[data-views] [data-set-status])) {
+      --table-split-tail: [status] 5.5rem;
+    }
+    /* prettier-ignore */
+    :global(html[data-split='on'][data-view='table'] main:has(ul[data-views] [data-set-status]) .split ul[data-views]) .cites,
+    :global(html[data-split='on'][data-view='table'] main:has(ul[data-views] [data-set-status]) .split ul[data-views]) .tags :global(.lib-edit) {
+      display: none;
     }
     /* List: the byline is half as wide here, so the mark shortens the way the table's
        does; the pane's Version fact carries the date. */
