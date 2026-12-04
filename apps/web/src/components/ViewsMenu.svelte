@@ -22,6 +22,7 @@
     describeView,
     findView,
     layoutOf,
+    splitOf,
     MAX_VIEW_NAME,
     refusal,
     viewChanged,
@@ -263,7 +264,7 @@
     const arrange = () => {
       if (done) return;
       done = true;
-      updatePrefs({ view: view.layout?.view ?? null, split: view.layout?.split ?? null });
+      updatePrefs({ view: view.layout?.view ?? null, split: splitOf(view.layout) });
     };
     document.addEventListener('astro:before-swap', arrange, { once: true });
     // If the router gives up and loads the page outright, the swap event never comes;
