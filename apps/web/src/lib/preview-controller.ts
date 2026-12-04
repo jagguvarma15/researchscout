@@ -226,6 +226,8 @@ function sync(): void {
   // parameter to pages the paper is not on. Neither writes the URL: nothing was chosen yet.
   const id = (asked !== null && rowFor(asked) ? asked : null) ?? list[0]?.dataset.paperId;
   if (id) void selectPaper(id);
+  // A list with nothing in it has no first paper coming: stop promising one.
+  else body()?.querySelector('[data-preview-skeleton]')?.remove();
 }
 
 /** A navigation brought a new page, and with it a new, empty pane. */
