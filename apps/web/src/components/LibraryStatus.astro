@@ -1,0 +1,53 @@
+---
+// A saved paper's reading status as three buttons - to read, reading, done - and the row's
+// record of what the reader keeps with the paper (its tags and note), which the editor and
+// the preview pane read back from here.
+//
+// Plain markup, one per row, no island: lib/library-controller.ts hears a press on any
+// [data-set-status] in the document, the same pattern as the save buttons. The pressed
+// state is aria-pressed, which the styles in styles/library.css key on, and data-status
+// on this element is the single place the row's current status is kept.
+//
+// The table view places cells by class, and this is the cell for its Status column (see
+// PaperRow.astro); the page wraps it with the edit button in .lib-tools, which the table
+// dissolves.
+import { Icon } from 'astro-icon/components';
+
+import { STATUS_FLOW, STATUS_ICON, STATUS_LABEL, type Status } from '../lib/library';
+
+interface Props {
+  status: Status;
+  tags: string[];
+  note: string | null;
+  /* The paper's title without markup, for what the page announces after a change. */
+  title: string;
+}
+
+const { status, tags, note, title } = Astro.props;
+---
+
+<span
+  class="lib-status"
+  role="group"
+  aria-label="Reading status"
+  data-library
+  data-status={status}
+  data-tags={JSON.stringify(tags)}
+  data-note={note ?? ''}
+  data-title={title}
+>
+  {
+    STATUS_FLOW.map((key) => (
+      <button
+        type="button"
+        data-set-status={key}
+        aria-pressed={status === key ? 'true' : 'false'}
+        aria-label={STATUS_LABEL[key]}
+        title={STATUS_LABEL[key]}
+      >
+        <Icon name={STATUS_ICON[key]} aria-hidden="true" />
+        <span class="lbl">{STATUS_LABEL[key]}</span>
+      </button>
+    ))
+  }
+</span>
