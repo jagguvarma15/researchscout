@@ -21,6 +21,7 @@ import SideRail from '../components/SideRail.svelte';
 import StaleBanner from '../components/StaleBanner.svelte';
 import TermsGate from '../components/TermsGate.svelte';
 import ThemeToggle from '../components/ThemeToggle.svelte';
+import { MIN_API_VERSION, RELEASES } from '../data/releases';
 import { type Account } from '../lib/api';
 import { ownerTag } from '../lib/owner';
 import { accountPrefsAttribute } from '../lib/prefs';
@@ -87,6 +88,10 @@ const accountPrefs = account ? accountPrefsAttribute(account.prefs) : undefined;
 // When this page was built. A public page can be served from the edge cache long after, and
 // the banner below is how the reader finds out.
 const renderedAt = new Date().toISOString();
+// What this build is: the newest entry of the release list (a test holds it equal to the
+// version in package.json) and, where the host stamps one, the commit it was built from.
+const webVersion = RELEASES[0].version;
+const webSha = process.env.VERCEL_GIT_COMMIT_SHA ?? null;
 ---
 
 <!doctype html>
@@ -183,7 +188,12 @@ const renderedAt = new Date().toISOString();
         footer) painted OVER the open drawer, which is exactly the "half displayed, half
         mixed with the page" drawer bug. The wrapper itself must carry the drawer's level. */}
     <div class="rail-anchor" transition:name="side-rail" transition:animate="none">
-      <SideRail client:load current={Astro.url.pathname} showSignIn={!user} />
+      <SideRail
+        client:load
+        current={Astro.url.pathname}
+        showSignIn={!user}
+        release={webVersion}
+      />
     </div>
     {/* tabindex lets the skip link land real focus here, not just the sequential
         starting point; main draws no ring (the global :focus-visible rule targets
@@ -199,7 +209,7 @@ const renderedAt = new Date().toISOString();
             Copyright (c) 2026 Jagadesh Varma. MIT licensed. Metadata from arXiv under CC0; data
             from Semantic Scholar.
           </p>
-          <FooterStatus client:idle />
+          <FooterStatus client:idle web={webVersion} webSha={webSha} needsApi={MIN_API_VERSION} />
         </div>
         <p class="footer-links">
           <a href="/about">About</a>
