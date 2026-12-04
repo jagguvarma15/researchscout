@@ -27,10 +27,12 @@ const AXE_SOURCE = readFileSync(
 // live id each - see discoverDetails.
 const PAGES = ['/', '/saved', '/for-you', '/topics', '/digests', '/models', '/benchmarks', '/profile', '/about', '/search?q=attention', '/trends', '/changelog'];
 const LAYOUTS = [
+  // The preview pane is the default, so every unseeded audit above already has it beside
+  // the list; 'off' is the stored departure and gets its own passes.
   { name: 'cards', prefs: { view: 'cards' } },
   { name: 'table + icon rail', prefs: { view: 'table', rail: 'collapsed' } },
-  { name: 'preview pane', prefs: { split: 'on' } },
-  { name: 'table + icon rail + preview pane', prefs: { view: 'table', rail: 'collapsed', split: 'on' } },
+  { name: 'no preview pane', prefs: { split: 'off' } },
+  { name: 'table + icon rail, no preview pane', prefs: { view: 'table', rail: 'collapsed', split: 'off' } },
 ];
 const WIDTHS = [
   { name: 'phone', viewport: { width: 390, height: 844 } },
@@ -96,8 +98,14 @@ async function auditPage(browser, viewportName, viewport, path, layout = null, p
     await page.goto(`${BASE}${path}`, { waitUntil: 'load' });
     // Let the islands hydrate; axe reads the settled tree.
     await page.waitForTimeout(800);
-    // With the preview pane on, audit it holding a paper rather than its resting text.
-    if (layout?.prefs.split && viewport.width >= 1280) {
+    // Where the preview pane is showing, audit it holding a paper rather than its
+    // loading lines.
+    const paneShowing = await page.evaluate(() => {
+      const pane = document.querySelector('[data-preview-pane]');
+      const rows = document.querySelector('ul[data-views] li[data-paper-id]');
+      return Boolean(pane && rows) && getComputedStyle(pane).display !== 'none';
+    });
+    if (paneShowing) {
       await page.waitForSelector('[data-preview-of]', { timeout: 6000 }).catch(() => {});
     }
     // Something to open first: a panel that is not in the tree until it is asked for.
