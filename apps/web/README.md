@@ -92,7 +92,7 @@ reader gets it. A version 1 envelope is read as it stands and rewritten as versi
 the next change; nothing a reader chose is dropped. `at` is the time of the last change.
 
 - **View** (`data-view`: `cards` or `table`) re-arranges any list that opts in with
-  `ul[data-views]` - the feed, search and For You. It is CSS over the one `PaperRow`
+  `ul[data-views]` - the feed, search, For You and the reading list. It is CSS over the one `PaperRow`
   markup (the "View modes" block in `src/components/PaperRow.astro`), so nothing is
   rendered twice. The table needs room and falls back to the list below 48rem;
   `PaperTableHead.astro` is its column legend. `ViewSwitch.astro` is the toolbar control.
@@ -160,6 +160,44 @@ the focused width: the reading column (title, abstract, related work) and a deta
 (save, ask, cite, signal, facts, categories, keywords) that stays pinned while the window
 is tall enough to show all of it. Narrower, the document order - head, details, body - is
 the single column.
+
+## The reading list
+
+`src/pages/saved.astro` (the route is `/saved`; the page, the rail and the home page all say
+"Reading list") is a paper list like the feed - the same `PaperRow`, the view switch and the
+preview pane - with what a reader keeps with a paper added to each row's chip strip.
+
+- **Shelves.** The All tab groups the list as Reading, To read and Done
+  (`groupByStatus` in `src/lib/library.ts`); Done is a closed `<details>`. A status tab is
+  one list. Every shelf is in the document even when empty, hidden, so a paper has
+  somewhere to move to. The tabs and shelves carry counts from `counts` on
+  `GET /v1/me/saved`, which honour the tag and the search; an API without the field
+  renders no numbers.
+- **Status** is `src/components/LibraryStatus.astro`: three buttons
+  (`[data-set-status]`) and, on the same element, the row's record - `data-status`,
+  `data-tags`, `data-note`, `data-title`. Plain markup, no island per row.
+  `src/lib/library-controller.ts` hears every press, sends the PATCH, repaints, moves the
+  counts, and places the row: to the top of its new shelf on the All tab, collapsed out
+  (hidden, not removed) on a status tab. `[data-library-message]` is the page's
+  `role="status"` line and Undo puts the row back where it was.
+- **Tags and note** are edited in one dialog, `src/components/LibraryEditor.svelte`,
+  hydrated at the first press on any `[data-edit-library]`. After a save it hands the
+  result to `applyLibraryEdit`, which rewrites the row's chips and note mark.
+- **In the preview pane** the controller adds the same status control, the tags and the
+  whole note under the paper's actions. `preview-controller.ts` announces what it shows
+  (`rs:preview-shown`) and is told when rows move or hide (`rs:rows-changed`); the two
+  event names live in `src/lib/list-events.ts` so neither controller imports the other.
+  The pane skips rows a reader cannot see - hidden ones, and those in a closed shelf.
+- **The table** gets a Status column and an edit cell only where rows have them
+  (`--table-status-col`, set on `<main>` by a `:has()` rule in `PaperRow.astro`); beside
+  the pane the status takes the citations' place.
+- **Styles** for all of it are `src/styles/library.css`, a plain stylesheet: half of what
+  it styles is built in the browser and would carry no component scope.
+
+`node scripts/library-smoke.mjs` (API up, after a build) saves three papers under a tag of
+its own, drives the status buttons from a row and from the pane, Undo, the editor, the
+counts, the keyboard past the closed shelf, the table column and the phone layout, and
+removes the papers again.
 
 ## Paper versions
 
