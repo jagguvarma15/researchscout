@@ -122,7 +122,9 @@ site's What's new page renders, and [CHANGELOG.md](CHANGELOG.md) is generated fr
 `node scripts/changelog.mjs` in `apps/web`. To release: add the entry, bump the three
 version lines, regenerate the changelog, merge, and then run `make release` from an
 up-to-date main - it tags `vX.Y.Z` and publishes the GitHub release with that entry as its
-notes. `make release DRY_RUN=1` runs every check and publishes nothing.
+notes. `make release DRY_RUN=1` runs every check and publishes nothing. Numbering stays on
+0.x for now: a minor bump for a release that adds features, a patch for one that only
+fixes, and no 1.0.0 until the owner calls it.
 
 ## Deploying
 
