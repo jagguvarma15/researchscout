@@ -49,7 +49,11 @@ status=$(curl -sf -m 10 "${auth[@]}" "$BASE/v1/system/status") || {
 git fetch -q origin main 2> /dev/null || true
 local_sha=$(git rev-parse origin/main)
 
-printf '%s' "$status" | LOCAL_SHA="$local_sha" python3 -c '
+# The oldest API the site on main works against, read from where the site declares it -
+# on origin/main, because that is the site that is live, whatever branch this runs from.
+min_api=$(git show origin/main:apps/web/src/data/releases.ts 2> /dev/null | sed -n "s/^export const MIN_API_VERSION = '\([0-9.]*\)';$/\1/p" || true)
+
+printf '%s' "$status" | LOCAL_SHA="$local_sha" MIN_API="$min_api" python3 -c '
 import json
 import os
 import sys
@@ -67,6 +71,21 @@ if sha == "unstamped":
 elif sha[:7] != local[:7]:
     problems.append("the deployed SHA does not match origin/main - a deploy is in flight, failed, or auto-deploy is off")
 print("migration: " + str(s.get("migration")))
+
+# The site deploys in a minute and the API in several. Until the API catches up, the pages
+# already live are asking it for things it does not have - a failure, not a detail.
+def numbers(version):
+    try:
+        return tuple(int(part) for part in version.split("."))
+    except (AttributeError, ValueError):
+        return None
+
+needed = os.environ.get("MIN_API") or ""
+if numbers(needed) and numbers(s.get("version")):
+    if numbers(s["version"]) < numbers(needed):
+        problems.append("the API is on %s and the site needs %s - the backend has not finished deploying" % (s["version"], needed))
+    else:
+        print("site needs: API " + needed + " or newer - satisfied")
 
 # Freshness is judged on arrival time (created_at) - published_at is submission time and
 # runs a day or more behind the announcement.
