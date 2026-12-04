@@ -7,8 +7,12 @@
 // it with Node's own type stripping, with no build step in between.
 //
 // Written for a reader of the site, not a reader of the repository: what changed in front
-// of them, in their words. The numbers before 1.0.0 were assigned in hindsight, one per
+// of them, in their words. The numbers up to 0.21.0 were assigned in hindsight, one per
 // wave of merged work, dated by the last merge of the wave.
+//
+// Numbering: the project is on 0.x. A wave that adds something a reader can use is a minor
+// bump (0.23.0); a release of fixes is a patch (0.22.1). There is no 1.0.0 until the owner
+// says there is - 0.22.0 was briefly published under that number and renamed.
 
 export interface Release {
   /* MAJOR.MINOR.PATCH, nothing else. */
@@ -26,11 +30,20 @@ export interface Release {
  * deploy/verify.sh fails on it. Raise it in the release that starts depending on something
  * the API did not have before.
  */
-export const MIN_API_VERSION = '1.0.0';
+export const MIN_API_VERSION = '0.22.0';
 
 export const RELEASES: Release[] = [
   {
-    version: '1.0.0',
+    version: '0.22.1',
+    date: '2026-12-03',
+    title: 'Version numbering corrected',
+    highlights: [
+      'The release briefly shown as 1.0.0 is 0.22.0; the project stays on 0.x for now',
+      'The new-release mark shows again for anyone who opened this page under the old number',
+    ],
+  },
+  {
+    version: '0.22.0',
     date: '2026-12-03',
     title: 'Speed, layouts and versioning',
     highlights: [
