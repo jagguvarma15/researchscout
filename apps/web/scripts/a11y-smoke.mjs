@@ -212,6 +212,49 @@ async function auditViewsMenu(browser) {
   }
 }
 
+// The reading list in every arrangement - its rows carry controls no other list has, and
+// the table and the pane hide their names behind icons - then with a shelf opened and with
+// the editor open. One paper is saved for the purpose when the account has none, and
+// removed afterwards.
+async function auditLibrary(browser) {
+  let borrowed = null;
+  try {
+    const saved = await fetch(`${BASE}/api/me/saved?limit=1`).then((r) => (r.ok ? r.json() : null));
+    if (saved && saved.items.length === 0) {
+      const feed = await fetch(`${BASE}/api/papers?limit=1&days=365`).then((r) => r.json());
+      const id = feed.items?.[0]?.id;
+      if (id && (await fetch(`${BASE}/api/papers/${id}/save`, { method: 'POST' })).ok) borrowed = id;
+    }
+    if (!saved || (saved.items.length === 0 && !borrowed)) {
+      console.log('note: reading list not audited - nothing saved and nothing to save (API down?)');
+      return;
+    }
+  } catch {
+    console.log('note: reading list not audited - the API is down');
+    return;
+  }
+  const desktop = WIDTHS.find((width) => width.name === 'desktop').viewport;
+  const openEditor = async (page) => {
+    await page.locator('ul[data-status-list] [data-edit-library]').first().click();
+    await page.waitForSelector('.library-card', { timeout: 8000 });
+  };
+  try {
+    for (const layout of LAYOUTS) await auditPage(browser, 'desktop', desktop, '/saved', layout);
+    for (const { name, viewport } of WIDTHS) {
+      await auditPage(browser, `${name}, every shelf open`, viewport, '/saved', null, async (page) => {
+        for (const shelf of await page.locator('details[data-status-section]:not([hidden])').all()) {
+          await shelf.evaluate((node) => (node.open = true));
+        }
+      });
+      await auditPage(browser, `${name}, editor open`, viewport, '/saved', null, openEditor);
+    }
+  } finally {
+    if (borrowed) {
+      await fetch(`${BASE}/api/papers/${borrowed}/save`, { method: 'DELETE' }).catch(() => undefined);
+    }
+  }
+}
+
 // One live id per detail archetype, read through the site's own proxy; with the API down
 // the audit covers the static routes and says what it skipped.
 async function discoverDetails() {
@@ -264,6 +307,7 @@ try {
     }
   }
   await auditViewsMenu(browser);
+  await auditLibrary(browser);
 } finally {
   await browser?.close();
   server.kill();
