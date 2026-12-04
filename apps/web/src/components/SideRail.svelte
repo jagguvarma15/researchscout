@@ -15,6 +15,7 @@
     Gauge,
     Info,
     LineChart,
+    Megaphone,
     Newspaper,
     PanelRightClose,
     Settings2,
@@ -25,8 +26,34 @@
   import { onDestroy, type Component } from 'svelte';
 
   import { lockBodyScroll, trapFocus } from '../lib/overlay';
+  import { compareVersions, parseVersion, readSeen } from '../lib/releases';
 
-  let { current, showSignIn = false }: { current: string; showSignIn?: boolean } = $props();
+  let {
+    current,
+    showSignIn = false,
+    release = '',
+  }: {
+    current: string;
+    showSignIn?: boolean;
+    /* The newest release, for the mark on the What's new entry. */
+    release?: string;
+  } = $props();
+
+  const CHANGELOG = '/changelog';
+
+  // Whether the newest release is one this browser has not opened the changelog at. Read
+  // after hydration, never on the server: the answer lives in localStorage, and a mark
+  // that is absent from the first paint and then appears is the honest order of events.
+  // On the changelog itself there is nothing to announce - the page is marking it seen.
+  let unseen = $state(false);
+  $effect(() => {
+    if (!parseVersion(release) || current === CHANGELOG) {
+      unseen = false;
+      return;
+    }
+    const seen = readSeen();
+    unseen = !parseVersion(seen) || compareVersions(release, seen as string) > 0;
+  });
 
   // Grouped rather than listed: the rail carries three different kinds of destination now, and
   // eight undifferentiated rows read as a pile. The headings are list items with a
@@ -58,6 +85,7 @@
       items: [
         { href: '/saved', label: 'Reading list', icon: Bookmark, prefetch: false },
         { href: '/about', label: 'About', icon: Info },
+        { href: CHANGELOG, label: "What's new", icon: Megaphone },
       ],
     },
   ];
@@ -160,6 +188,15 @@
                  global.css). The hrefs are prefix-disjoint: never two names on one page. -->
             <item.icon size={16} aria-hidden="true" />
             <span>{item.label}</span>
+            {#if item.href === CHANGELOG && unseen}
+              <!-- Until the page is opened: a dot and the number it is about. The words
+                   are for a screen reader, which gets neither the dot nor its colour. -->
+              <span class="fresh">
+                <i class="dot" aria-hidden="true"></i>
+                <span class="fresh-version" aria-hidden="true">{release}</span>
+                <span class="fresh-words">, new release {release}</span>
+              </span>
+            {/if}
           </a>
         </li>
       {/each}
@@ -263,6 +300,32 @@
   .rail a[aria-current] :global(svg) {
     color: var(--accent-ink, #78350f);
   }
+  /* The unseen-release mark rides at the far end of its row. */
+  .fresh {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    margin-left: auto;
+    color: var(--accent-ink, #78350f);
+    font-size: var(--text-xs, 0.75rem);
+    font-weight: var(--weight-semibold, 600);
+    font-variant-numeric: tabular-nums;
+  }
+  .dot {
+    display: inline-block;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: var(--radius-full, 999px);
+    background: var(--accent, #c2410c);
+  }
+  .fresh-words {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
   /* The close button, backdrop, and account entry exist for the narrow panel; all are
      revealed below. */
   .close,
@@ -307,6 +370,21 @@
       overflow: hidden;
       clip-path: inset(50%);
       white-space: nowrap;
+    }
+    /* The strip keeps the dot and drops the number: the rule above clips every label in
+       a link, and this puts the mark back as a pip on the icon's corner. */
+    :global(html[data-rail='collapsed']) .rail a {
+      position: relative;
+    }
+    :global(html[data-rail='collapsed']) .rail .btn-nav span.fresh {
+      position: absolute;
+      top: 0.4rem;
+      left: calc(50% + 0.3rem);
+      width: auto;
+      height: auto;
+      margin: 0;
+      overflow: visible;
+      clip-path: none;
     }
     /* A section title has no room; a hairline keeps the grouping. */
     :global(html[data-rail='collapsed']) .section-title {
