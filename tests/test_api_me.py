@@ -148,6 +148,19 @@ def test_prefs_are_stored_and_echoed(monkeypatch: pytest.MonkeyPatch) -> None:
     assert body["display_name"] == "Ada"
 
 
+def test_the_preview_pane_is_kept_only_when_it_was_turned_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _client(monkeypatch, _Store(UserRow(sub="local")))
+    off = client.patch("/v1/me", json={"prefs": {"v": 2, "at": 1000, "split": "off"}}).json()
+    assert off["prefs"] == {"v": 2, "at": 1000, "split": "off"}
+    # A page loaded before the pane became the default still says "on": the default.
+    on = client.patch("/v1/me", json={"prefs": {"v": 2, "at": 2000, "split": "on"}}).json()
+    assert on["prefs"] == {"v": 2, "at": 2000}
+    bad = client.patch("/v1/me", json={"prefs": {"v": 2, "at": 3000, "split": "maybe"}})
+    assert bad.status_code == 422
+
+
 def test_an_older_prefs_envelope_does_not_replace_a_newer_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
