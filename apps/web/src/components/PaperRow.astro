@@ -668,9 +668,33 @@ const revision = versionLabel(paper);
     :global(html[data-split='on'] .split ul[data-views]) .row[aria-current='true']::after {
       opacity: 0;
     }
-    /* List: the abstract is in the pane. */
-    :global(html[data-split='on']:not([data-view]) .split ul[data-views]) .abstract {
+    /* List: the abstract is in the pane, and so is the way to the PDF. What is left is a
+       row to scan - the title, one line of who and where, one line of what it is about -
+       so the column holds more papers than the pane's worth of reading beside it. */
+    :global(html[data-split='on']:not([data-view]) .split ul[data-views]) .abstract,
+    :global(html[data-split='on']:not([data-view]) .split ul[data-views]) .quick,
+    :global(html[data-split='on']:not([data-view]) .split ul[data-views]) .kw:nth-of-type(n + 3),
+    :global(html[data-split='on']:not([data-view]) .split ul[data-views])
+      .badge:not(.badge-primary) {
       display: none;
+    }
+    :global(html[data-split='on']:not([data-view]) .split ul[data-views]) .meta {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    :global(html[data-split='on']:not([data-view]) .split ul[data-views]) .tags {
+      flex-wrap: nowrap;
+    }
+    :global(html[data-split='on']:not([data-view]) .split ul[data-views]) .kw {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    /* Dismiss took its place at the end of the line from the Read link beside it. */
+    :global(html[data-split='on']:not([data-view]) .split ul[data-views]) .dismiss {
+      flex-shrink: 0;
+      margin-left: auto;
     }
     /* Table: half the width cannot hold seven columns. Authors, signal and dismiss go -
        all three are in the pane or one view switch away - and the title gets the room. */
