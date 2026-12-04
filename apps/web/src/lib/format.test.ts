@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { compact, exponent, humanDate, issueNumber, issueSummary, weightsLabel, whyLine } from './format';
+import {
+  compact,
+  exponent,
+  humanDate,
+  issueNumber,
+  issueSummary,
+  readingSummary,
+  weightsLabel,
+  whyLine,
+} from './format';
 
 describe('compact', () => {
   it.each([
@@ -91,5 +100,23 @@ describe('issueSummary', () => {
 
   it('renders nothing at zero', () => {
     expect(issueSummary(0)).toBe('');
+  });
+});
+
+describe('readingSummary', () => {
+  it('says what is under way and what waits, and nothing about a zero', () => {
+    expect(readingSummary({ reading: 1, 'to-read': 12, done: 40 })).toBe('1 reading, 12 to read');
+    expect(readingSummary({ reading: 0, 'to-read': 3, done: 0 })).toBe('3 to read');
+    expect(readingSummary({ reading: 2, 'to-read': 0, done: 9 })).toBe('2 reading');
+  });
+
+  it('says so when everything on the list has been read', () => {
+    expect(readingSummary({ reading: 0, 'to-read': 0, done: 9 })).toBe('all 9 read');
+  });
+
+  it('is empty for an empty list and for an API too old to count', () => {
+    expect(readingSummary({ reading: 0, 'to-read': 0, done: 0 })).toBe('');
+    expect(readingSummary({})).toBe('');
+    expect(readingSummary(undefined)).toBe('');
   });
 });
