@@ -154,13 +154,13 @@ def test_views_are_in_the_export_and_go_with_the_account(session: Session) -> No
     session.add(UserRow(sub="other"))
     session.flush()
     views.create_view(
-        session, "other", name="RL radar", query_string="topic=rl", layout={"split": "on"}
+        session, "other", name="RL radar", query_string="topic=rl", layout={"split": "off"}
     )
 
     [exported] = account.export(session, "other")["saved_views"]  # type: ignore[misc]
     assert exported["name"] == "RL radar"
     assert exported["query_string"] == "topic=rl"
-    assert exported["layout"] == {"split": "on"}
+    assert exported["layout"] == {"split": "off"}
 
     assert delete_user(session, "other") is True
     session.flush()
