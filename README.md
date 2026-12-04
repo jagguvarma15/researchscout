@@ -23,6 +23,10 @@
 - A weekly digest and a daily must-read report, both windowed on when papers actually
   arrived.
 - A personalized for-you feed learned from saves, reads, and dismissals.
+- A reading list to work through: shelves for what you are reading, what is waiting and
+  what is done, one press to move a paper between them, and your own tags and notes.
+- Three ways to look at any list - rows, cards or a table - with a preview pane beside it
+  on a wide screen, so a paper can be judged without leaving the list.
 - A models and benchmarks catalogue (Epoch AI + Hugging Face) where a model whose paper is
   in the corpus links straight to it.
 - In-app PDF reading, and math that renders properly in titles and abstracts.
