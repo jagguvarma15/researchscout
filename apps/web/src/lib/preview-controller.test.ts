@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { PREVIEW_SHOWN, ROWS_CHANGED } from './list-events';
 import {
   clearPreview,
   initPreviewController,
@@ -402,5 +403,108 @@ describe('the exported calls', () => {
     expect(param()).toBe(IDS[1]);
     clearPreview({ url: true });
     expect(param()).toBeNull();
+  });
+});
+
+describe('rows a reader cannot see', () => {
+  const shelves = () => `
+    <div class="split">
+      <section><ul data-views>${row(IDS[0])}</ul></section>
+      <details><summary>Done</summary><ul data-views>${row(IDS[1])}</ul></details>
+      <ul data-views>${row(IDS[2])}</ul>
+      <aside data-preview-pane>
+        <p role="status" data-preview-status></p>
+        <div data-preview-body><div data-preview-empty>Pick a paper</div></div>
+      </aside>
+    </div>`;
+
+  it('are stepped over by j and k: a hidden row, and one inside a closed section', async () => {
+    await arrive(shelves());
+    expect(shown()).toBe(IDS[0]);
+    key(document.body, 'j');
+    await settle();
+    expect(shown()).toBe(IDS[2]);
+    key(document.body, 'k');
+    await settle();
+    expect(shown()).toBe(IDS[0]);
+  });
+
+  it('become rows again when their section is opened', async () => {
+    await arrive(shelves());
+    (document.querySelector('details') as HTMLDetailsElement).open = true;
+    key(document.body, 'j');
+    await settle();
+    expect(shown()).toBe(IDS[1]);
+  });
+
+  it('are not opened first on arrival', async () => {
+    const rows = IDS.map((id) => row(id));
+    await arrive(page(rows).replace('<li class="row"', '<li class="row" hidden'));
+    expect(shown()).toBe(IDS[1]);
+  });
+});
+
+describe('when a script changes the rows', () => {
+  it('moves on to the first paper still showing if the selected row was hidden', async () => {
+    await arrive();
+    expect(shown()).toBe(IDS[0]);
+    (currentRow() as HTMLElement).hidden = true;
+    document.dispatchEvent(new CustomEvent(ROWS_CHANGED));
+    await settle();
+    expect(shown()).toBe(IDS[1]);
+    expect(param()).toBe(IDS[1]);
+  });
+
+  it('closes the preview when no row is left', async () => {
+    await arrive(page([row(IDS[0])]));
+    (currentRow() as HTMLElement).hidden = true;
+    document.dispatchEvent(new CustomEvent(ROWS_CHANGED));
+    await settle();
+    expect(shown()).toBeUndefined();
+    expect(body().textContent).toContain('Pick a paper');
+  });
+
+  it('leaves a selection alone while its row is still there, and a closed preview closed', async () => {
+    await arrive();
+    press(title(IDS[2]));
+    await settle();
+    const calls = fetchMock.mock.calls.length;
+    document.dispatchEvent(new CustomEvent(ROWS_CHANGED));
+    await settle();
+    expect(shown()).toBe(IDS[2]);
+    expect(fetchMock.mock.calls.length).toBe(calls);
+
+    clearPreview({ url: true });
+    document.dispatchEvent(new CustomEvent(ROWS_CHANGED));
+    await settle();
+    expect(shown()).toBeUndefined();
+  });
+});
+
+describe('telling the page what the pane shows', () => {
+  it('announces each paper it puts in the pane, by id', async () => {
+    const seen: string[] = [];
+    const listen = (event: Event) => seen.push((event as CustomEvent<{ id: string }>).detail.id);
+    document.addEventListener(PREVIEW_SHOWN, listen);
+    try {
+      await arrive();
+      press(title(IDS[2]));
+      await settle();
+    } finally {
+      document.removeEventListener(PREVIEW_SHOWN, listen);
+    }
+    expect(seen).toEqual([IDS[0], IDS[2]]);
+  });
+});
+
+describe('a list with nothing in it', () => {
+  it('stops showing loading lines, since no first paper is coming', async () => {
+    const empty = page([]).replace(
+      '<div data-preview-empty>',
+      '<div data-preview-skeleton></div><div data-preview-empty>',
+    );
+    await arrive(empty);
+    expect(body().querySelector('[data-preview-skeleton]')).toBeNull();
+    expect(body().querySelector('[data-preview-empty]')).not.toBeNull();
   });
 });
