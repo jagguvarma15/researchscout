@@ -12,6 +12,7 @@
 
 import '../styles/preview.css';
 
+import { PREVIEW_SHOWN, ROWS_CHANGED } from './list-events';
 import { PREFS_EVENT } from './prefs';
 import { reconcileSaveButtons } from './save-controller';
 
@@ -51,8 +52,12 @@ export function previewActive(): boolean {
   );
 }
 
+// Rows a reader cannot see are not rows to select: one a script hid (the reading list hides
+// a paper that left the tab it was on) or one inside a closed section (its Done group).
 function rows(): HTMLElement[] {
-  return [...document.querySelectorAll<HTMLElement>(ROWS)];
+  return [...document.querySelectorAll<HTMLElement>(ROWS)].filter(
+    (row) => !row.closest('[hidden]') && !row.closest('details:not([open])'),
+  );
 }
 
 function rowFor(id: string): HTMLElement | null {
@@ -125,6 +130,9 @@ function show(id: string, html: string): void {
   const status = document.querySelector<HTMLElement>('[data-preview-status]');
   const title = target.querySelector('.pv-title')?.textContent?.trim();
   if (status) status.textContent = title ? `Previewing ${title}` : '';
+  // For a page that keeps more with a paper than this fragment knows (the reading list
+  // adds the reader's status, tags and note under it).
+  document.dispatchEvent(new CustomEvent(PREVIEW_SHOWN, { detail: { id } }));
 }
 
 function showFailure(id: string): void {
@@ -230,6 +238,18 @@ function sync(): void {
   else body()?.querySelector('[data-preview-skeleton]')?.remove();
 }
 
+/**
+ * A script moved or hid rows. Only a selection that lost its row needs anything: the pane
+ * moves on to the first paper still showing, or closes when none is. A reader who closed
+ * the preview is left alone.
+ */
+function onRowsChanged(): void {
+  if (!previewActive() || current === null || rowFor(current)) return;
+  const first = rows()[0]?.dataset.paperId;
+  if (first) void selectPaper(first, { url: true });
+  else clearPreview({ url: true });
+}
+
 /** A navigation brought a new page, and with it a new, empty pane. */
 function onPageLoad(): void {
   inflight?.abort();
@@ -319,6 +339,7 @@ export function initPreviewController(): void {
   document.addEventListener('keydown', onKeydown);
   document.addEventListener('astro:page-load', onPageLoad);
   document.addEventListener(PREFS_EVENT, sync);
+  document.addEventListener(ROWS_CHANGED, onRowsChanged);
   window.matchMedia(WIDE).addEventListener('change', sync);
   // The page-load that brought this module in has already fired.
   onPageLoad();
