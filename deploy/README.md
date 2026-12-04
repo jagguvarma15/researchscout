@@ -32,7 +32,11 @@ not for a restart command.
 
 One sequencing note: Vercel ships the web before Railway finishes building the backend, so
 a PR that changes an API shape has a short window where the new UI talks to the old API.
-Requests that 422 during that window are sequencing, not bugs.
+Requests that 422 during that window are sequencing, not bugs. The site declares the
+oldest API it works against (`MIN_API_VERSION` in `apps/web/src/data/releases.ts`); while
+the deployed API reports a lower version the footer and the about page say so, and
+`make deploy-verify` fails with "the API is on X and the site needs Y" until Railway
+catches up. Raise that constant in the release that starts depending on something new.
 
 ## Scheduling
 
