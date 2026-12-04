@@ -30,9 +30,21 @@ export interface Release {
  * deploy/verify.sh fails on it. Raise it in the release that starts depending on something
  * the API did not have before.
  */
-export const MIN_API_VERSION = '0.22.0';
+export const MIN_API_VERSION = '0.23.0';
 
 export const RELEASES: Release[] = [
+  {
+    version: '0.23.0',
+    date: '2026-12-03',
+    title: 'Preview by default, a calmer home page',
+    highlights: [
+      'The preview pane is on by default on wide screens; the Preview button turns it off, and off is remembered',
+      'The feed heading and the list, cards and table switch sit directly above the list',
+      'Rows beside the preview pane are tighter: title, authors and one line of keywords',
+      'The reading list on the home page is one line: what you are reading, how much is waiting, and the next paper',
+      'Presets follow: Classic and Dense keep the preview, Editorial and Focus turn it off',
+    ],
+  },
   {
     version: '0.22.1',
     date: '2026-12-03',
