@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   PREFS_EVENT,
   accountPrefsAttribute,
+  applyPrefAttributes,
   applyTheme,
   parseEnvelope,
   parseFeedDefaults,
@@ -64,9 +65,19 @@ describe('readPrefs', () => {
   it('whitelists the layout keys like the appearance ones', () => {
     localStorage.setItem(
       'rs-prefs',
-      JSON.stringify({ v: 2, view: 'mosaic', width: 'focused', rail: 'gone', split: 'on' })
+      JSON.stringify({ v: 2, view: 'mosaic', width: 'focused', rail: 'gone', split: 'off' })
     );
-    expect(readPrefs()).toEqual({ width: 'focused', split: 'on' });
+    expect(readPrefs()).toEqual({ width: 'focused', split: 'off' });
+  });
+
+  it('reads the preview pane as on unless it was turned off', () => {
+    // 'on' is what was stored when the pane was opt-in; it is the default now.
+    localStorage.setItem('rs-prefs', JSON.stringify({ v: 2, split: 'on', at: 5 }));
+    expect(readPrefs()).toEqual({});
+    applyPrefAttributes(readPrefs());
+    expect(document.documentElement.getAttribute('data-split')).toBe('on');
+    applyPrefAttributes({ split: 'off' });
+    expect(document.documentElement.hasAttribute('data-split')).toBe(false);
   });
 
   it.each(['not json', '"a string"', '[]', 'null'])('survives %s', (raw) => {
