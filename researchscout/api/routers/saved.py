@@ -17,6 +17,7 @@ from researchscout.store.papers import get_paper
 from researchscout.store.saved import (
     list_saved,
     save_paper,
+    saved_counts,
     saved_paper_ids,
     saved_tags,
     unsave_paper,
@@ -108,13 +109,15 @@ def my_saved(
     status: Annotated[Literal["to-read", "reading", "done"] | None, Query()] = None,
     tag: Annotated[str | None, Query(max_length=40)] = None,
     q: Annotated[str | None, Query(max_length=200)] = None,
-    sort: Annotated[Literal["saved", "published", "title"], Query()] = "saved",
+    sort: Annotated[Literal["saved", "published", "title", "queue"], Query()] = "saved",
     limit: Annotated[int | None, Query(ge=1, le=200)] = None,
 ) -> SavedList:
     """The caller's reading list with its library fields, filtered and ordered.
 
     ``limit`` trims to the first rows of the chosen order; ``tags`` is always the reader's
-    whole vocabulary, so a trimmed page still draws every chip.
+    whole vocabulary, so a trimmed page still draws every chip, and ``counts`` is the
+    number in each reading status under the same tag and search, whatever the limit and
+    whichever status is showing.
     """
     entries = list_saved(session, user.sub, status=status, tag=tag, query=q, sort=sort, limit=limit)
     items = []
@@ -125,4 +128,8 @@ def my_saved(
         item.note = entry.note
         item.saved_at = entry.saved_at
         items.append(item)
-    return SavedList(items=items, tags=saved_tags(session, user.sub))
+    return SavedList(
+        items=items,
+        tags=saved_tags(session, user.sub),
+        counts=saved_counts(session, user.sub, tag=tag, query=q),
+    )
