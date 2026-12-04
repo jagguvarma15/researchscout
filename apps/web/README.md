@@ -87,9 +87,9 @@ hold the same whitelists on purpose - the inline script cannot import - and
 `theme-twin.test.ts` runs the script against what `prefs.ts` writes to keep them in step.
 
 The envelope is version 2: `{ v: 2, accent, fontSize, density, motion, view, width, rail,
-split, at }`. A missing key is the default, so an empty envelope is the site as it was. A
-version 1 envelope is read as it stands and rewritten as version 2 on the next change;
-nothing a reader chose is dropped. `at` is the time of the last change.
+split, at }`. A missing key is the default, so an empty envelope is the site as a new
+reader gets it. A version 1 envelope is read as it stands and rewritten as version 2 on
+the next change; nothing a reader chose is dropped. `at` is the time of the last change.
 
 - **View** (`data-view`: `cards` or `table`) re-arranges any list that opts in with
   `ul[data-views]` - the feed, search and For You. It is CSS over the one `PaperRow`
@@ -99,8 +99,12 @@ nothing a reader chose is dropped. `at` is the time of the last change.
 - **Width** (`data-width='focused'`) holds the page column to `--focus-width`.
 - **Rail** (`data-rail='collapsed'`) shrinks the side rail to icons above 64rem; the
   button at its foot and the `[` key toggle it.
-- **Split** (`data-split='on'`) puts a preview pane beside the list at 80rem and up; see
-  the next section.
+- **Split** puts a preview pane beside the list at 80rem and up; see the next section. It
+  is the one choice that is on by default: the stored value is `split: 'off'` and nothing
+  else, and `data-split='on'` is set on `<html>` whenever that value is absent, so every
+  stylesheet keeps reading the one attribute. An envelope written before 0.23.0 may still
+  carry `split: 'on'`; it is read as the default and dropped on the next write. The API
+  accepts both words and keeps only `off` (migration 0040 removed the stored `on`s).
 - **Presets** (`src/lib/presets.ts`) set view, width, rail and split together from the
   settings panel. A preset is not stored: the active one is worked out from the four
   values, so changing one by hand reads as Custom.
@@ -118,14 +122,15 @@ the envelope and stay with the device.
 
 `node scripts/layout-smoke.mjs` (API up, after a build) presses the controls, applies a
 preset, checks a second browser with nothing stored paints the synced layout first, and
-walks the preview pane: selecting, the keyboard, the address, saving from the pane, and
-titles staying links where there is no pane.
+walks the preview pane: on with nothing stored, selecting, the keyboard, the address,
+saving from the pane, turning it off and it staying off, and titles staying links where
+there is no pane.
 A harness that seeds `rs-prefs` must leave `at` out: a stamped seed is sent to the local
 account and then adopted by every later run.
 
 ## The preview pane and the paper page
 
-With the split view on and the window at least 80rem wide, a list wrapped in
+Unless it was turned off, and with the window at least 80rem wide, a list wrapped in
 `src/components/SplitView.astro` narrows to a column and a pane beside it holds the
 selected paper. The wrapper is plain markup and its grid is reserved by CSS from the html
 attribute, so nothing shifts when the script arrives. Below 80rem, or with the preference
@@ -141,9 +146,13 @@ off, the pane is `display: none` and a title is an ordinary link.
   imported only when the pane is on screen (`loadPreviewWhenNeeded` in
   `layout-controller.ts`), together with `src/styles/preview.css`, which styles the
   fragment - a partial response carries no stylesheet of its own.
-- **Rows give way to the pane**: the list hides its abstracts and the table drops to
-  title, field, citations and save. Those rules are the "Split view" block at the end of
-  `PaperRow.astro`.
+- **Rows give way to the pane**: a list row keeps its title, one line of authors and
+  venue and one unwrapped line of keywords - the abstract and the row's own Read link go,
+  since the pane has both - and the table drops to title, field, citations and save. Those
+  rules are the "Split view" block at the end of `PaperRow.astro`.
+- **Before the first paper arrives** the pane shows loading lines (`[data-preview-skeleton]`
+  in `SplitView.astro`, CSS only). The controller replaces the pane's contents when the
+  fragment lands; the resting text ("Pick a paper...") is what Esc leaves behind.
 
 The paper page (`src/pages/papers/[...id].astro`) is two columns when its own column is at
 least 56rem wide - a container query, so it holds with the rail open or collapsed and with
