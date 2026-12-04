@@ -34,6 +34,19 @@ export const MIN_API_VERSION = '0.23.0';
 
 export const RELEASES: Release[] = [
   {
+    version: '0.24.0',
+    date: '2026-12-03',
+    title: 'A reading list you can work through',
+    highlights: [
+      'Saved papers is now Reading list everywhere, with the feed’s list, cards and table views and the preview pane',
+      'The whole list reads as three shelves: Reading, To read, and Done, which stays folded until you open it',
+      'Each tab shows how many papers it holds',
+      'One press on a row moves a paper between To read, Reading and Done, with Undo',
+      'Tags and a note are edited in one dialog, shown on the row, and readable in the preview pane',
+      'The table gets a Status column',
+    ],
+  },
+  {
     version: '0.23.0',
     date: '2026-12-03',
     title: 'Preview by default, a calmer home page',
