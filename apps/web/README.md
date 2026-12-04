@@ -207,6 +207,34 @@ numbered in the order it chooses, and `GET/POST /v1/me/views` and
 writes it back, has a second writer rename the view underneath the menu, opens a view
 with a different layout, reorders and deletes. It removes every view it makes.
 
+## Releases and the changelog
+
+`src/data/releases.ts` is the release list, newest first, written for a reader of the site.
+Everything else is derived from it:
+
+- **`/changelog`** renders it. Which releases are new to a reader is decided in the
+  browser from the one they last opened that page at (`rs-seen-release` in localStorage):
+  the "New" marks are in the markup, hidden, and the page's script reveals the ones that
+  apply and records the visit. Someone with nothing stored is shown the newest alone.
+- **The rail's What's new entry** carries a dot and the version until that visit; the
+  collapsed rail keeps the dot as a pip on the icon.
+- **The footer** reads "Web 1.0.0 (a1b2c3d) - API 1.0.0 (a1b2c3d)". The web half is the
+  newest entry's version and `VERCEL_GIT_COMMIT_SHA` where the host sets it; the API half
+  comes from the status request the footer already makes.
+- **The skew warning.** `MIN_API_VERSION` in the same file is the oldest API this build
+  works against. When the API reports less - the minutes after a release when the site
+  has deployed and the backend has not - the footer and the about page say so.
+  `deploy/verify.sh` reads the same line and fails on it.
+- **`CHANGELOG.md`** at the repository root is generated: `node scripts/changelog.mjs`
+  writes it, `--check` compares. The data file imports nothing and uses only erasable
+  types so Node can load it directly. CI does not run the script; the same comparison is
+  a test (`src/data/releases.test.ts`), beside the ones that hold the newest entry equal
+  to the version in `package.json` and `pyproject.toml`.
+
+`src/lib/releases.ts` is the comparison and storage half and deliberately does not import
+the list: the rail and the footer ship on every page and take the version as a prop, so
+the changelog's text is only in the changelog page's bundle.
+
 ## Filters, math, and the reader
 
 The feed is URL-driven: the filter sidebar's Extract button serializes its controls into query
