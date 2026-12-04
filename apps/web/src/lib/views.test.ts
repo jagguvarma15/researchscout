@@ -64,7 +64,9 @@ describe('telling whether the page still matches a view', () => {
   it('treats a missing layout and an empty one as the plain list', () => {
     expect(sameLayout(null, {})).toBe(true);
     expect(sameLayout(null, { view: null, split: null })).toBe(true);
-    expect(sameLayout({ view: 'table' }, { view: 'table', split: 'on' })).toBe(false);
+    expect(sameLayout({ view: 'table' }, { view: 'table', split: 'off' })).toBe(false);
+    // 'on' is how a view saved before the pane became the default says the same thing.
+    expect(sameLayout({ view: 'table' }, { view: 'table', split: 'on' })).toBe(true);
   });
 
   it('notices a changed filter or a changed arrangement', () => {
@@ -77,7 +79,7 @@ describe('telling whether the page still matches a view', () => {
 
 describe('the layout a view stores', () => {
   it('takes the view mode and the preview pane and nothing else', () => {
-    expect(layoutOf({ view: 'table', split: 'on' })).toEqual({ view: 'table', split: 'on' });
+    expect(layoutOf({ view: 'table', split: 'off' })).toEqual({ view: 'table', split: 'off' });
     expect(layoutOf({ view: 'cards' })).toEqual({ view: 'cards' });
   });
 
@@ -88,8 +90,9 @@ describe('the layout a view stores', () => {
   it('is named the way the switch names it', () => {
     expect(layoutLabel(null)).toBe('List');
     expect(layoutLabel({ view: 'cards', split: null })).toBe('Cards');
-    expect(layoutLabel({ view: 'table', split: 'on' })).toBe('Table with preview');
-    expect(layoutLabel({ split: 'on' })).toBe('List with preview');
+    expect(layoutLabel({ view: 'table', split: 'off' })).toBe('Table without preview');
+    expect(layoutLabel({ split: 'off' })).toBe('List without preview');
+    expect(layoutLabel({ split: 'on' })).toBe('List');
   });
 });
 
@@ -109,8 +112,8 @@ describe('a view in one line', () => {
   });
 
   it('states the default window, because no window is not no limit', () => {
-    expect(describeView(view({ query_string: 'revised=1', layout: { split: 'on' } }))).toBe(
-      'Revised papers only, last 7 days · List with preview',
+    expect(describeView(view({ query_string: 'revised=1', layout: { split: 'off' } }))).toBe(
+      'Revised papers only, last 7 days · List without preview',
     );
     expect(describeView(view({ query_string: '', layout: null }))).toBe('Last 7 days · List');
   });
