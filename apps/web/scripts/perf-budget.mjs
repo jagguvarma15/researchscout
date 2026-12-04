@@ -41,8 +41,11 @@ const BUDGETS = {
   // math. Raised from 22 when the feed gained its cards and table arrangements and the
   // split view: those are chosen before first paint, so their rules have to be in the
   // blocking sheet or the page would re-arrange itself as a later sheet arrived. What the
-  // pane holds is styled by a sheet that loads with the pane.
-  blockingCss: 24,
+  // pane holds is styled by a sheet that loads with the pane. Raised from 24 (the feed
+  // measured 24.0, so nothing could be added) to 24.5 when the shell gained the release
+  // mark in the rail and the version and skew lines in the footer: about 150 bytes, on
+  // every page because the rail and the footer are. The feed measures 24.1 now.
+  blockingCss: 24.5,
   // Omnibox, theme toggle, rail - plus the terms dialog for a reader who still owes it.
   eagerIslands: 4,
 };
