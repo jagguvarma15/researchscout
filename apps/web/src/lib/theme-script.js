@@ -71,7 +71,9 @@ export const THEME_SCRIPT = `
         set('view', pick(prefs.view, ['cards', 'table']));
         set('width', pick(prefs.width, ['focused']));
         set('rail', pick(prefs.rail, ['collapsed']));
-        set('split', pick(prefs.split, ['on']));
+        // The preview pane is on unless it was turned off: the stored value names the
+        // departure, and the attribute the stylesheets read names the pane being there.
+        set('split', pick(prefs.split, ['off']) ? null : 'on');
       };
       applyPrefs();
       // The client router replaces every attribute on <html> and the head's metas during
