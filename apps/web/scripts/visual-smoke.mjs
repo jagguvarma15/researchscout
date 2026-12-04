@@ -338,6 +338,11 @@ async function shootSurfaces(browser, details) {
     ['desktop-frontier', '/trends', { width: 1280, height: 1000 }, null],
     ['desktop-frontier-dark', '/trends', { width: 1280, height: 1000 }, 'dark'],
     ['phone-frontier', '/trends', { width: 390, height: 844 }, null],
+    // The release list, with the newest marked New (nothing is stored in a fresh context)
+    // and the version line in the footer below it.
+    ['desktop-changelog', '/changelog', { width: 1280, height: 900 }, null],
+    ['desktop-changelog-dark', '/changelog', { width: 1280, height: 900 }, 'dark'],
+    ['phone-changelog', '/changelog', { width: 390, height: 844 }, null],
   ];
   for (const [name, path, viewport, theme] of shots) {
     if (!path) {
