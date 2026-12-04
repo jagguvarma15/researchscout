@@ -44,7 +44,10 @@ def test_clean_name_refuses_empty_and_over_long(raw: str) -> None:
 
 
 def test_layout_keeps_only_the_choices_made() -> None:
-    assert ViewLayout(view="table", split="on").stored() == {"view": "table", "split": "on"}
+    assert ViewLayout(view="table", split="off").stored() == {"view": "table", "split": "off"}
+    # "on" is the default spelled out by an older page: nothing to keep.
+    assert ViewLayout(view="table", split="on").stored() == {"view": "table"}
+    assert ViewLayout(split="on").stored() is None
     assert ViewLayout(view="cards").stored() == {"view": "cards"}
     # The plain list is the absence of a layout, not an empty one.
     assert ViewLayout().stored() is None
