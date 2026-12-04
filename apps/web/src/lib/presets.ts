@@ -1,5 +1,6 @@
 // Named layouts: one press sets the feed view, the content width, the rail and the preview
-// pane together. A preset is not stored - which one is active is worked out from the four
+// pane together. The pane is part of the stock layout, so a preset says so only when it
+// turns the pane off. A preset is not stored - which one is active is worked out from the four
 // values, so changing any one of them by hand reads as "Custom" without a second source of
 // truth to fall out of step.
 
@@ -22,24 +23,24 @@ export interface Preset {
 }
 
 export const PRESETS: readonly Preset[] = [
-  { id: 'classic', name: 'Classic', blurb: 'The layout you have today', layout: {} },
+  { id: 'classic', name: 'Classic', blurb: 'A list with a preview beside it', layout: {} },
   {
     id: 'editorial',
     name: 'Editorial',
     blurb: 'A narrow column for reading',
-    layout: { width: 'focused' },
+    layout: { width: 'focused', split: 'off' },
   },
   {
     id: 'dense',
     name: 'Dense',
     blurb: 'A table, an icon rail and a preview',
-    layout: { view: 'table', rail: 'collapsed', split: 'on' },
+    layout: { view: 'table', rail: 'collapsed' },
   },
   {
     id: 'focus',
     name: 'Focus',
     blurb: 'Cards and nothing else',
-    layout: { view: 'cards', width: 'focused', rail: 'collapsed' },
+    layout: { view: 'cards', width: 'focused', rail: 'collapsed', split: 'off' },
   },
 ];
 
