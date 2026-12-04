@@ -41,7 +41,9 @@ export function loadPreviewWhenNeeded(): void {
     .then((module) => module.initPreviewController())
     .catch(() => {
       // A failed chunk load leaves titles as ordinary links; try again on the next page.
+      // The pane stops promising a paper that is not coming.
       previewRequested = false;
+      document.querySelector('[data-preview-skeleton]')?.remove();
     });
 }
 
@@ -79,7 +81,7 @@ export function toggleRail(): void {
 
 export function toggleSplit(): void {
   withViewTransition(() => {
-    updatePrefs({ split: splitOn() ? null : 'on' });
+    updatePrefs({ split: splitOn() ? 'off' : null });
   });
 }
 
