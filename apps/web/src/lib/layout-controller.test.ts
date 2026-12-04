@@ -136,20 +136,24 @@ describe('the rail toggle', () => {
 describe('the preview toggle', () => {
   const toggle = () => document.querySelector<HTMLElement>('[data-toggle-split]') as HTMLElement;
 
-  it('turns the split view on and off and keeps its pressed state', () => {
-    toggle().click();
-    expect(document.documentElement.getAttribute('data-split')).toBe('on');
-    expect(readPrefs().split).toBe('on');
-    expect(toggle().getAttribute('aria-pressed')).toBe('true');
+  it('turns the split view off and on and keeps its pressed state', () => {
+    // As the pre-paint script leaves a page for a reader with nothing stored.
+    document.documentElement.setAttribute('data-split', 'on');
     toggle().click();
     expect(document.documentElement.hasAttribute('data-split')).toBe(false);
-    expect('split' in readPrefs()).toBe(false);
+    expect(readPrefs().split).toBe('off');
     expect(toggle().getAttribute('aria-pressed')).toBe('false');
+    toggle().click();
+    expect(document.documentElement.getAttribute('data-split')).toBe('on');
+    expect('split' in readPrefs()).toBe(false);
+    expect(toggle().getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('follows a preset that turns the pane on', () => {
-    updatePrefs({ view: 'table', rail: 'collapsed', split: 'on' });
+  it('follows a preset in either direction', () => {
+    updatePrefs({ view: 'table', rail: 'collapsed', split: null });
     expect(toggle().getAttribute('aria-pressed')).toBe('true');
+    updatePrefs({ view: 'cards', split: 'off' });
+    expect(toggle().getAttribute('aria-pressed')).toBe('false');
   });
 });
 
