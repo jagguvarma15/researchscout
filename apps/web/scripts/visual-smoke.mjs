@@ -215,39 +215,44 @@ async function shootPrefs(browser) {
 // be synced to it, and every later shot and smoke would then open in that layout.
 async function shootLayouts(browser) {
   const FEED = '/?days=90';
+  // The preview pane is on unless it was turned off, so a shot of a view on its own seeds
+  // `split: 'off'` and a shot of the pane seeds nothing for it.
+  const NO_PANE = { split: 'off' };
   const shots = [
-    ['desktop-view-cards', FEED, { width: 1280, height: 900 }, { view: 'cards' }, null],
-    ['desktop-view-table', FEED, { width: 1280, height: 900 }, { view: 'table' }, null],
-    ['desktop-view-table-dark', FEED, { width: 1280, height: 900 }, { view: 'table' }, 'dark'],
-    ['desktop-width-focused', FEED, { width: 1440, height: 900 }, { width: 'focused' }, null],
-    ['desktop-rail-collapsed', FEED, { width: 1280, height: 900 }, { rail: 'collapsed' }, null],
+    ['desktop-view-cards', FEED, { width: 1280, height: 900 }, { view: 'cards', ...NO_PANE }, null],
+    ['desktop-view-table', FEED, { width: 1280, height: 900 }, { view: 'table', ...NO_PANE }, null],
+    ['desktop-view-table-dark', FEED, { width: 1280, height: 900 }, { view: 'table', ...NO_PANE }, 'dark'],
+    ['desktop-width-focused', FEED, { width: 1440, height: 900 }, { width: 'focused', ...NO_PANE }, null],
+    ['desktop-rail-collapsed', FEED, { width: 1280, height: 900 }, { rail: 'collapsed', ...NO_PANE }, null],
     [
       'desktop-preset-focus',
       FEED,
       { width: 1440, height: 900 },
-      { view: 'cards', width: 'focused', rail: 'collapsed' },
+      { view: 'cards', width: 'focused', rail: 'collapsed', ...NO_PANE },
       null,
     ],
-    [
-      'desktop-preset-dense',
-      FEED,
-      { width: 1280, height: 900 },
-      { view: 'table', rail: 'collapsed', split: 'on' },
-      null,
-    ],
-    // The preview pane beside the list. The Dense preset above is the same pane beside the
-    // table; below 80rem there is no pane and the stored choice changes nothing.
-    ['desktop-split-list', FEED, { width: 1440, height: 900 }, { split: 'on' }, null],
-    ['desktop-split-list-dark', FEED, { width: 1440, height: 900 }, { split: 'on' }, 'dark'],
-    ['desktop-split-search', '/search?q=attention', { width: 1440, height: 900 }, { split: 'on' }, null],
-    ['desktop-split-too-narrow', FEED, { width: 1180, height: 900 }, { split: 'on' }, null],
-    ['desktop-search-table', '/search?q=attention', { width: 1280, height: 900 }, { view: 'table' }, null],
-    ['desktop-foryou-cards', '/for-you', { width: 1280, height: 900 }, { view: 'cards' }, null],
+    ['desktop-preset-dense', FEED, { width: 1280, height: 900 }, { view: 'table', rail: 'collapsed' }, null],
+    ['desktop-preset-editorial', FEED, { width: 1440, height: 900 }, { width: 'focused', ...NO_PANE }, null],
+    // The preview pane beside the list, as a browser with nothing stored gets it: the
+    // heading row over the list, the tighter rows, the reading-list strip. The Dense preset
+    // above is the same pane beside the table; below 80rem there is no pane at all.
+    ['desktop-split-list', FEED, { width: 1440, height: 900 }, {}, null],
+    ['desktop-split-list-1280', FEED, { width: 1280, height: 900 }, {}, null],
+    ['desktop-split-list-dark', FEED, { width: 1440, height: 900 }, {}, 'dark'],
+    ['desktop-split-cards', FEED, { width: 1440, height: 900 }, { view: 'cards' }, null],
+    ['desktop-split-search', '/search?q=attention', { width: 1440, height: 900 }, {}, null],
+    ['desktop-split-too-narrow', FEED, { width: 1180, height: 900 }, {}, null],
+    // The pane before its first paper has arrived: the request is held, so the shot is of
+    // the loading lines and not of the resting text.
+    ['desktop-split-loading', FEED, { width: 1440, height: 900 }, {}, null, true],
+    ['desktop-split-off', FEED, { width: 1440, height: 900 }, NO_PANE, null],
+    ['desktop-search-table', '/search?q=attention', { width: 1280, height: 900 }, { view: 'table', ...NO_PANE }, null],
+    ['desktop-foryou-cards', '/for-you', { width: 1280, height: 900 }, { view: 'cards', ...NO_PANE }, null],
     ['phone-view-cards', FEED, { width: 390, height: 844 }, { view: 'cards' }, null],
     // No room for columns on a phone: the stored table choice must render as the list.
     ['phone-view-table', FEED, { width: 390, height: 844 }, { view: 'table' }, null],
   ];
-  for (const [name, path, viewport, prefs, theme] of shots) {
+  for (const [name, path, viewport, prefs, theme, hold = false] of shots) {
     const context = await browser.newContext({ viewport });
     await context.addInitScript(
       ([stored, chosenTheme]) => {
@@ -257,11 +262,12 @@ async function shootLayouts(browser) {
       [prefs, theme],
     );
     const page = await context.newPage();
+    if (hold) await page.route('**/partials/paper/**', () => {});
     await page.goto(`${BASE}${path}`, { waitUntil: 'load' });
     await page.waitForTimeout(900);
     // The pane's code and its first paper arrive after load; a shot taken before them
-    // would show the resting text and prove nothing.
-    if (prefs.split && viewport.width >= 1280) {
+    // would show the loading lines and prove nothing.
+    if (!hold && prefs.split !== 'off' && viewport.width >= 1280) {
       await page.waitForSelector('[data-preview-of]', { timeout: 6000 }).catch(() => {});
       await page.waitForTimeout(250);
     }
@@ -373,7 +379,7 @@ const VIEW_SEEDS = [
     query_string: 'category=cs.CL&category=cs.AI&days=7&min_citations=5',
     layout: { view: 'cards' },
   },
-  { name: 'Revised this week', query_string: 'revised=1&days=7', layout: { split: 'on' } },
+  { name: 'Revised this week', query_string: 'revised=1&days=7', layout: { split: 'off' } },
 ];
 
 async function shootViews(browser) {
