@@ -19,7 +19,7 @@ KAFKA_HEAP ?= -Xmx512m -Xms128m
 
 .DEFAULT_GOAL := help
 .PHONY: help setup start stop restart up status logs seed digest scheduler kafka-start \
-        kafka-stop deploy-verify backup check clean
+        kafka-stop deploy-verify backup release check clean
 
 # The shell half of start/stop/status, shared by every lifecycle target through
 # `eval "$$STACK_LIB"`. Written for the bash 3.2 that macOS ships. What it guarantees:
@@ -461,6 +461,9 @@ deploy-verify: ## check the deployed backend is current, migrated, and fetching
 
 backup: ## dump the deployed database, keep a week, verify the file
 	./deploy/backup.sh
+
+release: ## tag main as its version and publish the GitHub release (DRY_RUN=1 rehearses)
+	DRY_RUN=$(DRY_RUN) ./deploy/release.sh
 
 check: ## everything CI runs: lint, types, unit tests, web check + build
 	uv run ruff check researchscout tests
