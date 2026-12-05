@@ -127,6 +127,22 @@ class SavedIdList(BaseModel):
     ids: list[str]
 
 
+class SavedPaperState(BaseModel):
+    """One paper's place in the caller's reading list.
+
+    Always an answer, never a 404: ``saved`` false with the defaults says the paper is not
+    in the list, so a client can tell that apart from an API too old to have the route.
+    ``vocabulary`` is every tag the reader uses, for the editor's suggestions.
+    """
+
+    saved: bool
+    status: str = "to-read"
+    tags: list[str] = []
+    note: str | None = None
+    saved_at: datetime | None = None
+    vocabulary: list[str] = []
+
+
 class SavedUpdate(BaseModel):
     """A PATCH over one saved row - absent fields change nothing, empty values clear."""
 
