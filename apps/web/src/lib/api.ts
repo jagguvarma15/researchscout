@@ -138,6 +138,42 @@ export interface SavedPaperItem extends PaperSummary {
   saved_at: string | null;
 }
 
+// What a reader keeps with one paper - what the paper page needs to show the paper's place
+// in the reading list, without pulling the list. An API from before this route answers 404,
+// which the page reads as "saved or not is all I can say" and takes from fetchSavedIds.
+export interface SavedEntry {
+  saved: boolean;
+  status: SavedPaperItem['status'];
+  tags: string[];
+  note: string | null;
+  /** Every tag the reader uses, for the editor's one-press suggestions. */
+  vocabulary: string[];
+}
+
+const SAVED_STATUSES: readonly string[] = ['to-read', 'reading', 'done'];
+
+export async function fetchSavedEntry(
+  id: string,
+  token?: string | null,
+): Promise<CatalogResult<SavedEntry>> {
+  const result = await readCatalog<Partial<SavedEntry>>(
+    `/v1/me/saved/paper/${encodeURIComponent(id)}`,
+    token,
+  );
+  if (!result.ok) return result;
+  const body = result.data;
+  return {
+    ok: true,
+    data: {
+      saved: body.saved === true,
+      status: body.status && SAVED_STATUSES.includes(body.status) ? body.status : 'to-read',
+      tags: Array.isArray(body.tags) ? body.tags : [],
+      note: body.note ?? null,
+      vocabulary: Array.isArray(body.vocabulary) ? body.vocabulary : [],
+    },
+  };
+}
+
 export interface SavedLibrary {
   items: SavedPaperItem[];
   /** Every tag the reader uses, for the chips over the list. */
