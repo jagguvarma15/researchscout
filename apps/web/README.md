@@ -159,7 +159,25 @@ least 56rem wide - a container query, so it holds with the rail open or collapse
 the focused width: the reading column (title, abstract, related work) and a details column
 (save, ask, cite, signal, facts, categories, keywords) that stays pinned while the window
 is tall enough to show all of it. Narrower, the document order - head, details, body - is
-the single column.
+the single column. The way back to the feed is a link above the title.
+
+- **The reading-list card.** For a reader whose list could be read, the details column
+  carries a card under the actions: the paper's status (`LibraryStatus.astro`), its tags,
+  its note and the edit button - the reading list's own pieces, driven by the same
+  `src/lib/library-controller.ts` and `LibraryEditor.svelte`. The card comes from
+  `GET /v1/me/saved/paper/{id}` (`fetchSavedEntry`), which answers for an unsaved paper
+  too, so the card is always in the page and `hidden` while the paper is not saved. The
+  save controller announces every toggle (`SAVE_CHANGED` in `src/lib/list-events.ts`) and
+  the library controller shows or hides the card on it; removing a paper deletes what was
+  kept with it, so a card that comes back is empty. Against an API from before that route
+  (a 404) the page falls back to `GET /v1/me/saved/ids` for the save button and renders no
+  card.
+- **Related work** is `PaperRow` rows (compact, no abstract), with save buttons lit from
+  the saved ids. Two or three lists share a tab strip (`src/lib/related-tabs.ts`); one
+  list is just a list. Every list is in the page and the first is marked `data-active`:
+  which one shows is CSS, applied only once the pre-paint script has run
+  (`html[data-theme]`), so without script the lists stack under their own headings. A
+  list longer than six rows shows six and a "Show all" button.
 
 ## The reading list
 
