@@ -1,7 +1,8 @@
 // Probe the reading list against the built site: the status buttons on a row and in the
 // preview pane, where a row goes when its status changes, the counts on the tabs and
 // shelves, Undo, the tags-and-note editor, the keyboard stepping over the closed Done
-// shelf, and the table's status column. None of this shows in a screenshot at rest.
+// shelf, and the table's status column - and the same paper's card on its own page, which
+// shows and hides with the page's save button. None of this shows in a screenshot at rest.
 //
 // Run after `pnpm build`, with the API up:
 //   node scripts/library-smoke.mjs
@@ -400,6 +401,157 @@ async function probeLayouts(browser) {
   await phone.close();
 }
 
+// The paper page: the reading-list card is the same record the list shows, driven by the
+// same controller, and it follows the page's save button. Run last - it removes a paper
+// and saves it again, which drops the tag the other probes find their rows by.
+async function probePaperPage(browser, ids) {
+  const id = ids[1];
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  await page.goto(`${BASE}/papers/${id}`, { waitUntil: 'load' });
+  await page.waitForTimeout(400);
+
+  const card = () =>
+    page.evaluate(() => {
+      const box = document.querySelector('[data-library-card]');
+      if (!box) return null;
+      return {
+        shown: !box.hidden && getComputedStyle(box).display !== 'none',
+        status: box.querySelector('button[aria-pressed="true"]')?.dataset.setStatus ?? null,
+        tags: [...box.querySelectorAll('[data-library-tags] .lib-tag')].map((chip) => chip.textContent.trim()),
+        tagsShown: !box.querySelector('[data-library-tags]').hidden,
+        note: box.querySelector('[data-library-note]').hidden
+          ? null
+          : box.querySelector('[data-library-note]').textContent.trim(),
+        noteMarkup: box.querySelector('[data-library-note] b') !== null,
+        edit: box.querySelector('[data-edit-library]').textContent.trim(),
+        message: document.querySelector('[data-library-message]')?.textContent ?? '',
+        saved: document.querySelector('.actions button[data-save]')?.getAttribute('aria-pressed') ?? null,
+      };
+    });
+  const stored = async () => (await api(page, `/api/me/saved/paper/${id}`)).body;
+
+  const before = await stored();
+  const first = await card();
+  record(
+    'the paper page shows the paper\'s place in the reading list: its status and its tags',
+    first !== null && first.shown && first.saved === 'true' && first.status === before?.status &&
+      JSON.stringify(first.tags) === JSON.stringify(before?.tags ?? []),
+    JSON.stringify({ first, before }),
+  );
+
+  // A status the paper does not have yet, pressed in the card.
+  const to = before?.status === 'done' ? 'reading' : 'done';
+  await page.locator(`[data-library-card] button[data-set-status="${to}"]`).click();
+  const moved = await settled(card, (value) => value?.status === to);
+  const afterMove = await stored();
+  record(
+    'pressing a status in the card stores it and says so, with an Undo',
+    moved?.status === to && afterMove?.status === to && moved.message.startsWith('Moved to') &&
+      (await page.locator('[data-library-undo]').isVisible()),
+    JSON.stringify({ card: moved?.status, stored: afterMove?.status, message: moved?.message }),
+  );
+
+  // The editor is the reading list's own, loaded on the first press of the button.
+  await page.locator('[data-library-card] [data-edit-library]').click();
+  await page.locator('.library-card').waitFor({ state: 'visible', timeout: 8000 });
+  await page.locator('.library-card input').fill(`${TAG}, paper page`);
+  await page.locator('.library-card textarea').fill('From the page <b>itself</b>');
+  await page.locator('.library-card button[type="submit"]').click();
+  await page.locator('.library-card').waitFor({ state: 'hidden', timeout: 6000 });
+  const edited = await card();
+  const afterEdit = await stored();
+  record(
+    'the editor opens from the card and the card shows what it saved, the note as text',
+    JSON.stringify(edited?.tags) === JSON.stringify([TAG, 'paper page']) &&
+      edited.note === 'From the page <b>itself</b>' && !edited.noteMarkup &&
+      edited.edit === 'Edit tags and note' && afterEdit?.note === 'From the page <b>itself</b>',
+    JSON.stringify({ edited, stored: afterEdit?.tags }),
+  );
+
+  // Removing the paper takes the card away; saving it again brings back an empty one.
+  await page.locator('.actions button[data-save]').click();
+  const removed = await settled(card, (value) => value?.shown === false);
+  await page.locator('.actions button[data-save]').click();
+  const again = await settled(card, (value) => value?.shown === true);
+  const afterAgain = await stored();
+  record(
+    'the card goes when the paper is removed and comes back empty when it is saved again',
+    removed?.shown === false && removed.saved === 'false' && again?.shown === true &&
+      again.status === 'to-read' && again.tags.length === 0 && again.note === null &&
+      again.edit === 'Add tags or a note' && afterAgain?.saved === true && afterAgain.status === 'to-read',
+    JSON.stringify({ removed: removed?.shown, again, stored: afterAgain }),
+  );
+
+  // A reload agrees with what the page was showing.
+  await page.reload({ waitUntil: 'load' });
+  const reloaded = await card();
+  record(
+    'a reload renders the same card from the server',
+    reloaded?.shown === true && reloaded.status === 'to-read' && reloaded.tags.length === 0,
+    JSON.stringify(reloaded),
+  );
+
+  // Related work: full rows, and one list at a time when there is more than one.
+  const related = await page.evaluate(() => {
+    const tabs = [...document.querySelectorAll('[data-rel-tab]')];
+    const shown = () =>
+      [...document.querySelectorAll('[data-rel-panel]')].filter(
+        (panel) => getComputedStyle(panel).display !== 'none',
+      ).length;
+    const atLoad = shown();
+    if (tabs.length > 1) tabs[1].click();
+    const rows = [...document.querySelectorAll('[data-rel-panel] li[data-paper-id]')];
+    const visible = rows.filter((row) => row.getClientRects().length > 0);
+    return {
+      tabs: tabs.length,
+      panels: document.querySelectorAll('[data-rel-panel]').length,
+      atLoad,
+      afterPress: shown(),
+      selected: tabs.findIndex((tab) => tab.getAttribute('aria-selected') === 'true'),
+      rows: rows.length,
+      withSave: visible.filter((row) => row.querySelector('button[data-save]')).length,
+      withAbstract: visible.filter(
+        (row) => getComputedStyle(row.querySelector('.abstract')).display !== 'none',
+      ).length,
+      visible: visible.length,
+    };
+  });
+  record(
+    'related papers are full rows with a save button, one list at a time',
+    related.panels === 0 ||
+      (related.atLoad === 1 && related.afterPress === 1 && related.visible > 0 &&
+        related.withSave === related.visible && related.withAbstract === 0 &&
+        (related.tabs < 2 || related.selected === 1)),
+    related.panels === 0 ? 'this paper has no related work stored' : JSON.stringify(related),
+  );
+  await context.close();
+
+  // A phone: the card and the related rows fit the screen.
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const small = await phone.newPage();
+  await small.goto(`${BASE}/papers/${id}`, { waitUntil: 'load' });
+  await small.waitForTimeout(400);
+  const narrow = await small.evaluate(() => {
+    const button = document.querySelector('[data-library-card] .lib-status button');
+    const strip = document.querySelector('[role="tablist"]');
+    return {
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      height: button ? Math.round(button.getBoundingClientRect().height) : 0,
+      stripLines: strip
+        ? new Set([...strip.querySelectorAll('[data-rel-tab]')].map((tab) => Math.round(tab.getBoundingClientRect().top))).size
+        : 1,
+      h1: document.querySelectorAll('h1').length,
+    };
+  });
+  record(
+    'on a phone the paper page fits the screen, the status buttons are finger-sized and the tabs share one line',
+    narrow.overflow === 0 && narrow.height >= 32 && narrow.stripLines === 1 && narrow.h1 === 1,
+    JSON.stringify(narrow),
+  );
+  await phone.close();
+}
+
 let browser;
 let ids = [];
 let keeper = null;
@@ -414,6 +566,7 @@ try {
   await probeGrouped(browser, ids);
   await probeFiltered(browser, ids);
   await probeLayouts(browser);
+  await probePaperPage(browser, ids);
 } catch (error) {
   record('probe run', false, error instanceof Error ? error.message : String(error));
 } finally {
