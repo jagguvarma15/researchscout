@@ -34,6 +34,30 @@ class SavedEntry:
     saved_at: datetime
 
 
+@dataclass(frozen=True)
+class SavedState:
+    """What a reader keeps with one saved paper, without the paper itself."""
+
+    status: str
+    tags: list[str]
+    note: str | None
+    saved_at: datetime
+
+
+def saved_state(session: Session, user_sub: str, paper_id: str) -> SavedState | None:
+    """One paper's place in a reader's list, or None when it is not saved.
+
+    A primary-key read: the paper page asks this for the paper it is showing, where it used
+    to pull every saved id to answer yes or no and could not say anything more.
+    """
+    row = session.get(SavedPaperRow, (user_sub, paper_id))
+    if row is None:
+        return None
+    return SavedState(
+        status=row.status, tags=list(row.tags or []), note=row.note, saved_at=row.saved_at
+    )
+
+
 def save_paper(session: Session, user_sub: str, paper_id: str) -> bool:
     """Save a paper for a user; returns False when it was already saved (idempotent)."""
     stmt = (
