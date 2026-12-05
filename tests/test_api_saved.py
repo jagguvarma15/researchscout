@@ -8,6 +8,7 @@ from researchscout.api.auth import User, require_user
 from researchscout.api.deps import get_session
 from researchscout.api.main import create_app
 from researchscout.schema import Author, Paper
+from researchscout.store.saved import SavedState
 
 
 def _paper(pid: str = "arxiv:2401.00001") -> Paper:
@@ -193,6 +194,56 @@ def test_patch_unsaved_paper_is_404(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(saved_router, "update_saved", lambda *a, **k: False)
     response = _client().patch("/v1/papers/arxiv:2401.00001/save", json={"status": "done"})
     assert response.status_code == 404
+
+
+def test_saved_paper_answers_for_a_paper_in_the_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[tuple[str, str]] = []
+
+    def state(session: object, sub: str, paper_id: str) -> SavedState:
+        seen.append((sub, paper_id))
+        return SavedState(
+            status="reading",
+            tags=["rl"],
+            note="read again",
+            saved_at=datetime(2024, 2, 1, tzinfo=UTC),
+        )
+
+    monkeypatch.setattr(saved_router, "saved_state", state)
+    monkeypatch.setattr(saved_router, "saved_tags", lambda *a: ["nlp", "rl"])
+    # A DOI carries a slash; the path converter has to hand the whole id through.
+    response = _client().get("/v1/me/saved/paper/doi:10.1145/3576915")
+    assert response.status_code == 200
+    body = response.json()
+    assert seen == [("user-1", "doi:10.1145/3576915")]
+    assert body["saved"] is True
+    assert (body["status"], body["tags"], body["note"]) == ("reading", ["rl"], "read again")
+    assert body["vocabulary"] == ["nlp", "rl"]
+
+
+def test_saved_paper_says_not_saved_rather_than_404(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(saved_router, "saved_state", lambda *a: None)
+    monkeypatch.setattr(saved_router, "saved_tags", lambda *a: ["nlp"])
+    response = _client().get("/v1/me/saved/paper/arxiv:2401.00001")
+    assert response.status_code == 200
+    assert response.json() == {
+        "saved": False,
+        "status": "to-read",
+        "tags": [],
+        "note": None,
+        "saved_at": None,
+        "vocabulary": ["nlp"],
+    }
+
+
+def test_saved_paper_does_not_shadow_the_list_or_its_siblings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(saved_router, "saved_paper_ids", lambda s, sub: ["arxiv:1"])
+    monkeypatch.setattr(saved_router, "list_saved", lambda *a, **k: [])
+    monkeypatch.setattr(saved_router, "saved_tags", lambda *a: [])
+    client = _client()
+    assert client.get("/v1/me/saved/ids").json() == {"ids": ["arxiv:1"]}
+    assert client.get("/v1/me/saved").json()["items"] == []
 
 
 def test_export_bibtex_and_csv(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { SAVE_CHANGED } from './list-events';
 import { forgetSaveMemory, initSaveController, reconcileSaveButtons } from './save-controller';
 
 function row(paperId: string, saved = false): string {
@@ -225,5 +226,53 @@ describe('reconciling a page rendered before the toggle', () => {
       [number, number]
     >;
     expect(stored['arxiv:1']?.[0]).toBe(1);
+  });
+});
+
+describe('telling the rest of the page', () => {
+  function heard(): { id: string; saved: boolean }[] {
+    const seen: { id: string; saved: boolean }[] = [];
+    const listener = (event: Event) => seen.push((event as CustomEvent).detail);
+    document.addEventListener(SAVE_CHANGED, listener);
+    cleanups.push(() => document.removeEventListener(SAVE_CHANGED, listener));
+    return seen;
+  }
+  const cleanups: (() => void)[] = [];
+  afterEach(() => {
+    for (const cleanup of cleanups.splice(0)) cleanup();
+  });
+
+  it('says which paper was saved, and that it was removed', async () => {
+    vi.stubGlobal('fetch', respond(true));
+    const seen = heard();
+    document.body.innerHTML = row('doi:10.1145/3.4');
+    button('doi:10.1145/3.4').click();
+    await settle();
+    button('doi:10.1145/3.4').click();
+    await settle();
+    expect(seen).toEqual([
+      { id: 'doi:10.1145/3.4', saved: true },
+      { id: 'doi:10.1145/3.4', saved: false },
+    ]);
+  });
+
+  it('says nothing when the request failed', async () => {
+    vi.stubGlobal('fetch', respond(false));
+    const seen = heard();
+    document.body.innerHTML = row('arxiv:1');
+    button('arxiv:1').click();
+    await settle();
+    expect(seen).toEqual([]);
+  });
+
+  it('says so when it repaints a button the server rendered before the toggle', async () => {
+    vi.stubGlobal('fetch', respond(true));
+    document.body.innerHTML = row('arxiv:1');
+    button('arxiv:1').click();
+    await settle();
+    const seen = heard();
+    document.body.innerHTML = row('arxiv:1') + row('arxiv:2');
+    reconcileSaveButtons();
+    expect(seen).toEqual([{ id: 'arxiv:1', saved: true }]);
   });
 });

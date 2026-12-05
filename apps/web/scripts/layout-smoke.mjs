@@ -381,6 +381,48 @@ async function probeSplit(browser) {
   await context.close();
 }
 
+// Beside the pane a row's chips share one unwrapped line, and a page may add a cell of its
+// own to it (For You's reason for a pick). Nothing on that line may leave the row: a cell
+// that does is hidden behind the pane, or shows through on its far side.
+async function probeRowBounds(browser) {
+  for (const width of [1280, 1440]) {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    const page = await context.newPage();
+    for (const [name, path] of [
+      ['the feed', FEED],
+      ['For You', '/for-you'],
+    ]) {
+      await page.goto(new URL(path, BASE).href, { waitUntil: 'load' });
+      await clearAccountPrefs(page);
+      await page.reload({ waitUntil: 'load' });
+      const measured = await page.evaluate(() => {
+        const rows = [...document.querySelectorAll('ul[data-views] li[data-paper-id]')];
+        const escaped = [];
+        for (const row of rows) {
+          const edge = row.getBoundingClientRect().right;
+          for (const cell of row.querySelectorAll('.tags > *')) {
+            const box = cell.getBoundingClientRect();
+            if (box.width > 0 && box.right > edge + 1) {
+              escaped.push(`${cell.className || cell.tagName} by ${Math.round(box.right - edge)}px`);
+            }
+          }
+        }
+        return {
+          rows: rows.length,
+          split: document.documentElement.dataset.split ?? null,
+          escaped: escaped.slice(0, 4),
+        };
+      });
+      record(
+        `at ${width}px every cell of a row on ${name} stays inside it beside the pane`,
+        measured.split === 'on' && measured.escaped.length === 0,
+        measured.rows === 0 ? 'no rows to measure' : `${measured.rows} rows ${measured.escaped.join(', ')}`,
+      );
+    }
+    await context.close();
+  }
+}
+
 async function probeSecondDevice(browser, expected) {
   // A browser that has never seen the site: no stored preferences at all.
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -410,6 +452,7 @@ try {
   const stored = await probeControls(browser);
   await probeSecondDevice(browser, stored);
   await probeSplit(browser);
+  await probeRowBounds(browser);
 } catch (error) {
   record('probe run', false, error instanceof Error ? error.message : String(error));
 } finally {

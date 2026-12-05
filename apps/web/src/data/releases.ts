@@ -34,6 +34,26 @@ export const MIN_API_VERSION = '0.23.0';
 
 export const RELEASES: Release[] = [
   {
+    version: '0.25.0',
+    date: '2026-12-04',
+    title: 'A paper page that knows your reading list',
+    highlights: [
+      'A saved paper shows its place in your reading list on its own page: To read, Reading or Done, your tags and your note, with the same editor',
+      'Saving a paper on its page brings the card up at once; removing it takes the card away',
+      'Cited by, References and Similar are full rows now, with authors, signal, field, keywords and a save button, behind one tab strip',
+      'A long list of related papers shows its first six, with the rest one press away',
+      'The way back to the feed is at the top of the page',
+    ],
+  },
+  {
+    version: '0.24.1',
+    date: '2026-12-04',
+    title: 'For You rows fit beside the preview',
+    highlights: [
+      'On For You, the reason a paper was picked has its own line beside the preview pane, instead of crowding out the keywords and pushing Dismiss off the row',
+    ],
+  },
+  {
     version: '0.24.0',
     date: '2026-12-03',
     title: 'A reading list you can work through',
