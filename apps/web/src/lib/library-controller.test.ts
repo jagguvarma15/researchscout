@@ -7,7 +7,7 @@ import {
   libraryIdOf,
   resetLibraryController,
 } from './library-controller';
-import { PREVIEW_SHOWN, ROWS_CHANGED } from './list-events';
+import { PREVIEW_SHOWN, ROWS_CHANGED, SAVE_CHANGED } from './list-events';
 
 const A = 'arxiv:2611.00001';
 const B = 'arxiv:2611.00002';
@@ -396,5 +396,111 @@ describe('after the editor saves', () => {
     applyLibraryEdit(A, { tags: ['rl'], note: null });
     expect(message()).toBe('Saved your tags and note');
     expect(undoButton().hidden).toBe(true);
+  });
+});
+
+// The paper page: no row, one card that is the record, the control and the page scope.
+describe('on the paper page', () => {
+  const P = 'doi:10.1145/9.9';
+
+  function card(options: { saved?: boolean; status?: string; tags?: string[]; note?: string } = {}) {
+    const { saved = true, status = 'reading', tags = ['rl'], note = 'why' } = options;
+    return `
+      <section data-library-page data-library-card data-library-for="${P}" ${saved ? '' : 'hidden'}>
+        <span class="lib-status" data-library data-status="${status}"
+          data-tags='${JSON.stringify(tags)}' data-note="${note}" data-title="A paper">
+          ${control(status)}
+        </span>
+        <p data-library-tags ${tags.length ? '' : 'hidden'}>
+          ${tags.map((tag) => `<a class="pill lib-tag" href="/saved?tag=${tag}">${tag}</a>`).join('')}
+        </p>
+        <p data-library-note ${note ? '' : 'hidden'}>${note}</p>
+        <button type="button" data-edit-library>Edit tags and note</button>
+      </section>
+      ${TOAST}`;
+  }
+  const theCard = () => document.querySelector('[data-library-card]') as HTMLElement;
+  const cardPressed = () =>
+    theCard().querySelector('button[aria-pressed="true"]')?.getAttribute('data-set-status');
+  const say = (saved: boolean) =>
+    document.dispatchEvent(new CustomEvent(SAVE_CHANGED, { detail: { id: P, saved } }));
+
+  it('reads the record from the card, and knows which paper its buttons belong to', () => {
+    document.body.innerHTML = card();
+    expect(libraryEntry(P)).toEqual({
+      id: P,
+      title: 'A paper',
+      status: 'reading',
+      tags: ['rl'],
+      note: 'why',
+    });
+    expect(libraryIdOf(button(P, 'done', theCard()))).toBe(P);
+    expect(libraryIdOf(theCard().querySelector('[data-edit-library]') as Element)).toBe(P);
+  });
+
+  it('changes the status from the card and offers the way back', async () => {
+    document.body.innerHTML = card();
+    const fetchMock = respond(true);
+    button(P, 'done', theCard()).click();
+    await settle();
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/papers/${P}/save`,
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ status: 'done' }) }),
+    );
+    expect(cardPressed()).toBe('done');
+    expect(libraryEntry(P)?.status).toBe('done');
+    expect(message()).toBe('Moved to Done: A paper');
+
+    undoButton().click();
+    await settle();
+    expect(cardPressed()).toBe('reading');
+    expect(document.activeElement).toBe(button(P, 'reading', theCard()));
+  });
+
+  it('shows what the editor saved: the chips, the note, and what the button offers next', () => {
+    document.body.innerHTML = card({ tags: [], note: '' });
+    applyLibraryEdit(P, { tags: ['vision', 'to discuss'], note: '<b>read</b> section 3' });
+    const tags = theCard().querySelector('[data-library-tags]') as HTMLElement;
+    const note = theCard().querySelector('[data-library-note]') as HTMLElement;
+    expect(tags.hidden).toBe(false);
+    expect([...tags.querySelectorAll('a')].map((chip) => chip.getAttribute('href'))).toEqual([
+      '/saved?tag=vision',
+      '/saved?tag=to%20discuss',
+    ]);
+    expect(note.hidden).toBe(false);
+    // Text, never markup.
+    expect(note.textContent).toBe('<b>read</b> section 3');
+    expect(note.querySelector('b')).toBeNull();
+    expect(theCard().querySelector('[data-edit-library]')?.textContent).toBe('Edit tags and note');
+
+    applyLibraryEdit(P, { tags: [], note: null });
+    expect(tags.hidden).toBe(true);
+    expect(note.hidden).toBe(true);
+    expect(theCard().querySelector('[data-edit-library]')?.textContent).toBe('Add tags or a note');
+  });
+
+  it('appears when the paper is saved from the page', () => {
+    document.body.innerHTML = card({ saved: false, status: 'to-read', tags: [], note: '' });
+    say(true);
+    expect(theCard().hidden).toBe(false);
+    expect(cardPressed()).toBe('to-read');
+  });
+
+  it('goes when the paper is removed, and comes back empty: removing deleted what was kept', () => {
+    document.body.innerHTML = card({ status: 'done', tags: ['rl'], note: 'why' });
+    say(false);
+    expect(theCard().hidden).toBe(true);
+    say(true);
+    expect(theCard().hidden).toBe(false);
+    expect(libraryEntry(P)).toMatchObject({ status: 'to-read', tags: [], note: null });
+    expect(cardPressed()).toBe('to-read');
+    expect(theCard().querySelectorAll('.lib-tag')).toHaveLength(0);
+    expect((theCard().querySelector('[data-library-note]') as HTMLElement).hidden).toBe(true);
+  });
+
+  it('ignores a save made for some other paper', () => {
+    document.body.innerHTML = card({ saved: false });
+    document.dispatchEvent(new CustomEvent(SAVE_CHANGED, { detail: { id: A, saved: true } }));
+    expect(theCard().hidden).toBe(true);
   });
 });
