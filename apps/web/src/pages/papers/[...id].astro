@@ -1,19 +1,23 @@
 ---
 import 'katex/dist/katex.min.css';
+import '../../styles/library.css';
 
 import { Icon } from 'astro-icon/components';
 import CiteActions from '../../components/CiteActions.svelte';
 import EmptyState from '../../components/EmptyState.astro';
+import LibraryEditor from '../../components/LibraryEditor.svelte';
+import LibraryStatus from '../../components/LibraryStatus.astro';
 import PageIntro from '../../components/PageIntro.astro';
+import PaperRow from '../../components/PaperRow.astro';
 import PdfReader from '../../components/PdfReader.svelte';
 import SaveButton from '../../components/SaveButton.astro';
-import SignalMark from '../../components/SignalMark.astro';
 import Telemetry from '../../components/Telemetry.svelte';
 import Base from '../../layouts/Base.astro';
 import {
   fetchModels,
   fetchPaper,
   fetchRelated,
+  fetchSavedEntry,
   fetchSavedIds,
   fetchVersions,
   type AiModel,
@@ -31,9 +35,10 @@ const id = Astro.params.id ?? '';
 // then the neighborhood and the catalogue - which put three network latencies ahead of the
 // first byte where one will do. For an id that is not stored, the auxiliary reads come
 // back empty or 404 and are discarded with the rest.
-const [paper, savedResult, related, catalogue, history] = await Promise.all([
+const [paper, savedResult, entryResult, related, catalogue, history] = await Promise.all([
   fetchPaper(id),
   fetchSavedIds(Astro.locals.accessToken),
+  fetchSavedEntry(id, Astro.locals.accessToken),
   fetchRelated(id),
   fetchModels({ paperId: id }),
   fetchVersions(id),
@@ -42,12 +47,32 @@ if (paper === null) {
   Astro.response.status = 404;
 }
 
-const saved = paper !== null && savedResult.ok && savedResult.data.includes(paper.id);
+// Two reads about the reading list, for two different things. The ids light the save
+// button on every related row. The entry is this paper's own place in the list - status,
+// tags, note - and is what the reading-list card shows. An API from before the entry
+// route, or a visitor who is not signed in, has no entry: the page then knows saved or
+// not from the ids and shows no card.
+const savedIds = savedResult.ok ? new Set(savedResult.data) : null;
+const entry = paper !== null && entryResult.ok ? entryResult.data : null;
+const saved = paper !== null && (entry !== null ? entry.saved : (savedIds?.has(paper.id) ?? false));
+const plainTitle = paper === null ? '' : stripMath(paper.title);
 
 // The real neighborhood: citation-graph references and citers plus embedding neighbors,
 // one endpoint. The detail response carries the paper's own momentum in score, so the
 // title-as-query self-search this page once ran is gone.
-let relatedSections: { title: string; items: PaperSummary[] }[] = [];
+interface RelatedSection {
+  key: string;
+  title: string;
+  /* The name on its tab, where "papers" would only make three tabs wrap on a phone. */
+  tab: string;
+  /* What "Show all 12 ..." calls the rows. */
+  noun: string;
+  items: PaperSummary[];
+}
+let relatedSections: RelatedSection[] = [];
+// A list longer than this shows its first rows and a button for the rest. The similar
+// list never is; the two citation lists can run to twice this.
+const LEAD_ROWS = 6;
 // Models the catalogue says came out of this paper. Usually none: most papers are not a model
 // release, and the section is simply absent when that is so.
 let models: AiModel[] = [];
@@ -58,9 +83,27 @@ let signalMax = 1;
 if (paper !== null) {
   if (related !== null) {
     relatedSections = [
-      { title: 'Cited by', items: related.cited_by },
-      { title: 'References', items: related.references },
-      { title: 'Similar papers', items: related.similar },
+      {
+        key: 'cited',
+        title: 'Cited by',
+        tab: 'Cited by',
+        noun: 'citing papers',
+        items: related.cited_by,
+      },
+      {
+        key: 'refs',
+        title: 'References',
+        tab: 'References',
+        noun: 'references',
+        items: related.references,
+      },
+      {
+        key: 'similar',
+        title: 'Similar papers',
+        tab: 'Similar',
+        noun: 'similar papers',
+        items: related.similar,
+      },
     ].filter((section) => section.items.length > 0);
   }
   const neighborhood = relatedSections.flatMap((section) => section.items);
@@ -68,6 +111,16 @@ if (paper !== null) {
   // A failed catalogue read costs this section, never the paper: the reason for the failure
   // belongs on /models, where somebody went looking for models.
   models = catalogue.ok ? catalogue.data.items : [];
+}
+// One list is a list; two or three share a tab strip.
+const tabbed = relatedSections.length > 1;
+// A paper can be both a reference and a similar paper. Only its first row carries the
+// title's morph name: two elements with one name cancel the transition for both.
+const morphed = new Set<string>();
+function firstSighting(paperId: string): boolean {
+  if (morphed.has(paperId)) return false;
+  morphed.add(paperId);
+  return true;
 }
 
 const orderedCategories =
@@ -157,6 +210,10 @@ const signalPct =
         <div class="frame">
           <div class="layout">
             <header class="head">
+              <a class="crumb" href="/">
+                <Icon name="lucide:chevron-left" aria-hidden="true" />
+                Latest papers
+              </a>
               {primary && (
                 <p class="kicker">
                   {primaryName && <Fragment>{primaryName}{' · '}</Fragment>}
@@ -200,13 +257,52 @@ const signalPct =
                   type="button"
                   data-ask-scout
                   data-paper-id={paper.id}
-                  data-paper-title={stripMath(paper.title)}
+                  data-paper-title={plainTitle}
                 >
                   <Icon name="lucide:message-circle" aria-hidden="true" />
                   Ask Scout
                 </button>
                 <CiteActions client:load bibtex={bibtex} url={Astro.url.href} />
               </div>
+
+              {/* This paper's place in the reading list. Always in the page for a reader
+                  whose list could be read, hidden while the paper is not saved, so the
+                  save button beside it can show and hide it without asking the server
+                  (lib/library-controller.ts hears the button). The card is its own
+                  record: the status control holds the tags and note the editor reads. */}
+              {entry !== null && (
+                <section
+                  class="card lib-card"
+                  aria-labelledby="lib-card-title"
+                  data-library-page
+                  data-library-card
+                  data-library-for={paper.id}
+                  hidden={!saved}
+                >
+                  <h2 class="card-title" id="lib-card-title">
+                    In your reading list
+                  </h2>
+                  <LibraryStatus
+                    status={entry.status}
+                    tags={entry.tags}
+                    note={entry.note}
+                    title={plainTitle}
+                  />
+                  <p class="pv-library-tags" data-library-tags hidden={entry.tags.length === 0}>
+                    {entry.tags.map((tag) => (
+                      <a class="pill lib-tag" href={`/saved?tag=${encodeURIComponent(tag)}`}>
+                        {tag}
+                      </a>
+                    ))}
+                  </p>
+                  <p class="pv-library-note" data-library-note hidden={!entry.note}>
+                    {entry.note}
+                  </p>
+                  <button class="btn btn-ghost lib-card-edit" type="button" data-edit-library>
+                    {entry.tags.length > 0 || entry.note ? 'Edit tags and note' : 'Add tags or a note'}
+                  </button>
+                </section>
+              )}
 
               {signalScore !== null && (
                 <section class="card">
@@ -362,10 +458,6 @@ const signalPct =
                     PDF
                   </a>
                 )}
-                <a class="btn btn-ghost back" href="/">
-                  <Icon name="lucide:chevron-left" aria-hidden="true" />
-                  Back to the feed
-                </a>
               </p>
 
               {models.length > 0 && (
@@ -393,29 +485,69 @@ const signalPct =
                   <a class="all-models" href="/models">Every model in the catalogue</a>
                 </section>
               )}
-              {relatedSections.map((section) => (
-                <section class="related">
-                  <h2 class="related-title">{section.title}</h2>
-                  <ul>
-                    {section.items.map((hit) => (
-                      <li>
-                        <a
-                          class="related-link"
-                          href={`/papers/${hit.id}`}
-                          set:html={renderMathHTML(hit.title)}
-                        />
-                        {hit.score !== null && (
-                          <SignalMark
-                            score={hit.score}
-                            max={signalMax}
-                            label="momentum, relative among related work"
+              {relatedSections.length > 0 && (
+                <section class="related" data-related aria-labelledby="rel-heading">
+                  {tabbed ? (
+                    <div class="rel-head">
+                      <h2 class="rel-heading" id="rel-heading">
+                        Related work
+                      </h2>
+                      <div class="rel-tabs" role="tablist" aria-labelledby="rel-heading">
+                        {relatedSections.map((section, index) => (
+                          <button
+                            class="pill"
+                            type="button"
+                            role="tab"
+                            id={`rel-tab-${section.key}`}
+                            aria-controls={`rel-panel-${section.key}`}
+                            aria-selected={index === 0 ? 'true' : 'false'}
+                            tabindex={index === 0 ? 0 : -1}
+                            data-rel-tab
+                          >
+                            {section.tab}
+                            <span class="n">{section.items.length}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <h2 class="related-title" id="rel-heading">
+                      {relatedSections[0].title}
+                    </h2>
+                  )}
+                  {relatedSections.map((section, index) => (
+                    <div
+                      class="rel-panel"
+                      role={tabbed ? 'tabpanel' : undefined}
+                      id={`rel-panel-${section.key}`}
+                      aria-labelledby={tabbed ? `rel-tab-${section.key}` : undefined}
+                      data-rel-panel
+                      data-active={index === 0 ? '' : undefined}
+                    >
+                      {/* The list's own heading, for a page whose script never ran: the
+                          lists then stack and each needs its name. */}
+                      {tabbed && <h3 class="related-title rel-stack-title">{section.title}</h3>}
+                      <ul>
+                        {section.items.map((hit, rank) => (
+                          <PaperRow
+                            paper={hit}
+                            rank={rank}
+                            saved={savedIds === null ? undefined : savedIds.has(hit.id)}
+                            morph={firstSighting(hit.id)}
+                            density="compact"
+                            signalMax={signalMax}
                           />
-                        )}
-                      </li>
-                    ))}
-                  </ul>
+                        ))}
+                      </ul>
+                      {section.items.length > LEAD_ROWS && (
+                        <button class="rel-all" type="button" data-rel-all={LEAD_ROWS}>
+                          Show all {section.items.length} {section.noun}
+                        </button>
+                      )}
+                    </div>
+                  ))}
                 </section>
-              ))}
+              )}
             </div>
           </div>
         </div>
@@ -429,10 +561,29 @@ const signalPct =
           />
         )}
         <Telemetry client:idle surface="detail" paperId={paper.id} enabled={Astro.locals.user !== null} />
+        {entry !== null && (
+          <Fragment>
+            <div class="lib-toast" data-library-toast>
+              <p role="status" data-library-message />
+              <button class="btn btn-ghost" type="button" data-library-undo hidden>
+                Undo
+              </button>
+            </div>
+            <LibraryEditor client:ondemand="[data-edit-library]" vocabulary={entry.vocabulary} />
+          </Fragment>
+        )}
       </article>
     )
   }
 </Base>
+
+<script>
+  import { initLibraryController } from '../../lib/library-controller';
+  import { initRelatedTabs } from '../../lib/related-tabs';
+
+  initLibraryController();
+  initRelatedTabs();
+</script>
 
 <style>
   /* Two columns when the page column has room for both: the reading column (title,
@@ -487,6 +638,25 @@ const signalPct =
     }
   }
 
+  /* The way back, above everything: where the reader came from is the first thing on the
+     page, not a button under the abstract. */
+  .crumb {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.15rem;
+    margin: 0 0 0.9rem -0.2rem;
+    color: var(--muted);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+    text-decoration: none;
+  }
+  .crumb:hover {
+    color: var(--accent);
+  }
+  .crumb [data-icon] {
+    width: 1rem;
+    height: 1rem;
+  }
   .kicker {
     margin: 0 0 0.6rem;
     color: var(--accent-ink);
@@ -576,6 +746,25 @@ const signalPct =
     font-weight: var(--weight-semibold);
     letter-spacing: var(--track-caps-wide);
     text-transform: uppercase;
+  }
+  /* The reading-list card is the one card on the page that is the reader's own, so it is
+     the one with the accent edge. Its pieces (the status control, the tag chips, the note)
+     are the reading list's, styled in styles/library.css. */
+  .lib-card {
+    display: grid;
+    justify-items: start;
+    gap: 0.65rem;
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  }
+  /* A class that sets display outranks the hidden attribute; these put it back. */
+  .lib-card[hidden],
+  .lib-card :global([hidden]) {
+    display: none;
+  }
+  .lib-card-edit {
+    height: 2rem;
+    padding-block: 0;
+    font-size: var(--text-sm);
   }
   .card-note {
     margin: 0.4rem 0 0;
@@ -777,9 +966,6 @@ const signalPct =
     gap: 0.6rem;
     margin: 0.9rem 0 0;
   }
-  .links .back {
-    margin-left: auto;
-  }
   @media (max-width: 40rem) {
     /* The reader hands a phone the PDF itself, so the card says so. */
     .read-note.on-wide {
@@ -790,9 +976,6 @@ const signalPct =
     }
     .links {
       gap: 0.7rem 0.6rem;
-    }
-    .links .back {
-      margin-left: 0;
     }
     .card {
       padding: 0.8rem 0.9rem;
@@ -809,6 +992,8 @@ const signalPct =
 
   .related {
     margin-top: var(--space-6);
+    /* Scrolled to, the heading lands under the sticky header, not behind it. */
+    scroll-margin-top: calc(var(--nav-height) + var(--space-4));
   }
   .related-title {
     margin: 0;
@@ -825,27 +1010,125 @@ const signalPct =
     margin: 0;
     padding: 0;
   }
-  .related li {
+  .models li {
     display: flex;
     align-items: baseline;
     gap: 0.75rem;
     padding: 0.8rem 0;
     border-bottom: 1px solid var(--line);
   }
-  .related li:last-child {
+  .models li:last-child {
     border-bottom: none;
   }
-  .related-link {
-    flex: 1;
-    min-width: 0;
-    font-weight: 550;
-    font-size: 0.95rem;
-    line-height: 1.4;
-    color: var(--ink);
-    text-decoration: none;
+
+  /* Related work: the lists are full paper rows, and two or three of them share one tab
+     strip. Every list is in the page. Which one shows is CSS over data-active, and only
+     once the pre-paint script has run - html[data-theme] is the mark it always leaves -
+     so a page without script stacks all of them under their own headings instead of
+     hiding two behind tabs nothing can press. */
+  .rel-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    padding-bottom: 0.6rem;
+    border-bottom: 1px solid var(--line);
   }
-  .related-link:hover {
+  .rel-heading {
+    margin: 0;
+    font-size: var(--text-md);
+    font-weight: var(--weight-semibold);
+  }
+  .rel-tabs {
+    display: none;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    padding: 0.2rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-full);
+    background: var(--surface);
+  }
+  .rel-tabs .pill {
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+    cursor: pointer;
+    transition:
+      background-color var(--dur-fast) var(--ease-out),
+      color var(--dur-fast) var(--ease-out);
+  }
+  .rel-tabs .pill:hover {
+    color: var(--ink);
+  }
+  .rel-tabs .pill[aria-selected='true'] {
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+  }
+  /* A tab's number is part of its name, a step quieter than the word. */
+  .rel-tabs .n {
+    font-variant-numeric: tabular-nums;
+    opacity: 0.75;
+  }
+  .rel-stack-title {
+    margin-top: var(--space-5);
+  }
+  .rel-all {
+    margin-top: 0.5rem;
+    padding: 0.25rem 0;
+    border: 0;
+    background: none;
     color: var(--accent);
+    font: inherit;
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    cursor: pointer;
+    display: none;
+  }
+  .rel-all:hover {
+    text-decoration: underline;
+  }
+  /* A related row is the feed's row without its abstract: the page already has one
+     abstract to read, and these are for telling eight papers apart at a glance. */
+  .rel-panel :global(.row .abstract) {
+    display: none;
+  }
+  :global(html[data-theme]) .rel-tabs {
+    display: flex;
+  }
+  :global(html[data-theme]) .rel-stack-title,
+  :global(html[data-theme]) .rel-panel:not([data-active]) {
+    display: none;
+  }
+  :global(html[data-theme]) .rel-all {
+    display: inline-block;
+  }
+  /* Six rows, then the rest on request. The count is LEAD_ROWS in the frontmatter. */
+  :global(html[data-theme]) .rel-panel:not([data-all]) :global(.row:nth-child(n + 7)) {
+    display: none;
+  }
+  @media (max-width: 40rem) {
+    /* The strip takes the width and shares it, so three tabs are three equal targets. */
+    .rel-tabs {
+      width: 100%;
+      flex-wrap: nowrap;
+    }
+    .rel-tabs .pill {
+      flex: 1 1 0;
+      justify-content: center;
+      padding: 0.35rem 0.4rem;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .rel-tabs .pill {
+      transition: none;
+    }
+  }
+  :global(html[data-motion='reduced']) .rel-tabs .pill {
+    transition: none;
   }
   /* A model row is a name, who built it, and how used it is - the three things that say
      whether it is worth following. The first takes the space the other two do not need. */
