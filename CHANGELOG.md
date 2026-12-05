@@ -5,6 +5,12 @@ Every release of ResearchScout, newest first.
 Generated from `apps/web/src/data/releases.ts` by `node scripts/changelog.mjs` in
 `apps/web`. Edit that file, not this one; the web tests fail when they differ.
 
+## 0.24.1 - 4 December 2026
+
+**For You rows fit beside the preview**
+
+- On For You, the reason a paper was picked has its own line beside the preview pane, instead of crowding out the keywords and pushing Dismiss off the row
+
 ## 0.24.0 - 3 December 2026
 
 **A reading list you can work through**
