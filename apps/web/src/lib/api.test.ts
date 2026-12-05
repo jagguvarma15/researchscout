@@ -24,6 +24,7 @@ import {
   fetchPapers,
   fetchProviders,
   fetchRelated,
+  fetchSavedEntry,
   fetchSavedIds,
   fetchSavedList,
   fetchSystemStatus,
@@ -151,6 +152,60 @@ describe('fetchSavedIds', () => {
     vi.stubGlobal('fetch', respondWith(null, false, 404));
     const result = await fetchSavedIds('t');
     expect(result).toEqual({ ok: false, failure: { status: 404 } });
+  });
+});
+
+describe('fetchSavedEntry', () => {
+  const stored = {
+    saved: true,
+    status: 'reading',
+    tags: ['rl'],
+    note: 'section 3',
+    saved_at: '2026-12-01T00:00:00Z',
+    vocabulary: ['rl', 'vision'],
+  };
+
+  it('reads what the reader keeps with one paper', async () => {
+    vi.stubGlobal('fetch', respondWith(stored));
+    const result = await fetchSavedEntry('arxiv:2612.00001', 't');
+    expect(result).toEqual({
+      ok: true,
+      data: {
+        saved: true,
+        status: 'reading',
+        tags: ['rl'],
+        note: 'section 3',
+        vocabulary: ['rl', 'vision'],
+      },
+    });
+  });
+
+  it('keeps an id with a slash in one path segment', async () => {
+    const fetchMock = respondWith(stored);
+    vi.stubGlobal('fetch', fetchMock);
+    await fetchSavedEntry('doi:10.1145/3.4', 't');
+    const [url] = fetchMock.mock.calls[0] as [string];
+    expect(url).toContain('/v1/me/saved/paper/doi%3A10.1145%2F3.4');
+  });
+
+  it('answers for a paper that is not saved, with the tag vocabulary still there', async () => {
+    vi.stubGlobal('fetch', respondWith({ saved: false, vocabulary: ['rl'] }));
+    const result = await fetchSavedEntry('arxiv:1', 't');
+    expect(result).toEqual({
+      ok: true,
+      data: { saved: false, status: 'to-read', tags: [], note: null, vocabulary: ['rl'] },
+    });
+  });
+
+  it('reads a status it does not know as to-read rather than passing it on', async () => {
+    vi.stubGlobal('fetch', respondWith({ ...stored, status: 'archived' }));
+    const result = await fetchSavedEntry('arxiv:1', 't');
+    expect(result.ok && result.data.status).toBe('to-read');
+  });
+
+  it('passes the failure through, so a page can tell an older API (404) from an outage', async () => {
+    vi.stubGlobal('fetch', respondWith(null, false, 404));
+    expect(await fetchSavedEntry('arxiv:1', 't')).toEqual({ ok: false, failure: { status: 404 } });
   });
 });
 
