@@ -118,7 +118,11 @@ function windowHref(value: number): string {
                   dismissible={true}
                 >
                   <Fragment slot="extra">
-                    {paper.reason && <span class="pill reason">{paper.reason}</span>}
+                    {paper.reason && (
+                      <span class="pill reason" title={paper.reason}>
+                        {paper.reason}
+                      </span>
+                    )}
                   </Fragment>
                 </PaperRow>
               ))}

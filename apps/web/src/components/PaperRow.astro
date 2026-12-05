@@ -721,6 +721,33 @@ const revision = versionLabel(paper);
       flex-shrink: 0;
       margin-left: auto;
     }
+    /* A page's own pill (For You's reason for a pick) is a sentence, not a keyword: on the
+       one unwrapped line it neither shrank nor wrapped, so it crushed the chips and pushed
+       Dismiss out of the row. Here it takes a line of its own under them, as text cut with
+       an ellipsis. The line may wrap for that, so the chips are kept on the first one by
+       starting from no width and growing to no more than their content. */
+    :global(html[data-split='on']:not([data-view]) .split ul[data-views])
+      .tags:has(> :global(.reason)) {
+      flex-wrap: wrap;
+    }
+    :global(html[data-split='on']:not([data-view]) .split ul[data-views])
+      .tags:has(> :global(.reason))
+      .kw {
+      flex: 1 1 0;
+      max-width: max-content;
+    }
+    :global(html[data-split='on']:not([data-view]) .split ul[data-views]) .tags > :global(.reason) {
+      order: 1;
+      /* A block, not the pill's inline flex box: only a block cuts its text with an ellipsis. */
+      display: block;
+      flex: 0 0 100%;
+      min-width: 0;
+      padding: 0;
+      border-radius: 0;
+      background: none;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
     /* Table: half the width cannot hold seven columns. Authors, signal and dismiss go -
        all three are in the pane or one view switch away - and the title gets the room. */
     :global(html[data-split='on'][data-view='table'] .split ul[data-views]) .row {
