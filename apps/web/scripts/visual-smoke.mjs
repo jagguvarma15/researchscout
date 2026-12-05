@@ -380,6 +380,63 @@ async function shootSurfaces(browser, details) {
   }
 }
 
+// A paper from the reading list, whose page carries the reading-list card - one with more
+// than one related list when the account has such a paper, so the tab strip is covered
+// too. Null with the API down or nothing saved; the caller says what it skipped.
+async function discoverSavedPaper() {
+  try {
+    const saved = await fetch(`${BASE}/api/me/saved/ids`).then((r) => (r.ok ? r.json() : null));
+    const ids = (saved?.ids ?? []).slice(0, 12);
+    for (const id of ids) {
+      const related = await fetch(`${BASE}/api/papers/${id}/related`).then((r) => (r.ok ? r.json() : null));
+      const lists = ['cited_by', 'references', 'similar'].filter((key) => related?.[key]?.length > 0);
+      if (lists.length > 1) return `/papers/${id}`;
+    }
+    return ids.length > 0 ? `/papers/${ids[0]}` : null;
+  } catch {
+    return null;
+  }
+}
+
+// The paper page for a saved paper: the reading-list card in the side column and related
+// work as rows, at rest and with the last list opened in full. Skipped by name when
+// nothing is saved.
+async function shootSavedPaper(browser) {
+  const shots = [
+    ['desktop-paper-saved', { width: 1280, height: 1100 }, null, false],
+    ['desktop-paper-saved-dark', { width: 1280, height: 1100 }, 'dark', false],
+    ['desktop-paper-related', { width: 1440, height: 1100 }, null, true],
+    ['phone-paper-saved', { width: 390, height: 844 }, null, false],
+    ['phone-paper-related', { width: 390, height: 844 }, null, true],
+  ];
+  const path = await discoverSavedPaper();
+  if (path === null) {
+    for (const [name] of shots) console.log(`skipped ${name}: nothing saved (API down or empty)`);
+    return;
+  }
+  for (const [name, viewport, theme, related] of shots) {
+    const context = await browser.newContext({ viewport });
+    if (theme) {
+      await context.addInitScript((value) => localStorage.setItem('rs-theme', value), theme);
+    }
+    const page = await context.newPage();
+    await page.goto(`${BASE}${path}`, { waitUntil: 'load' });
+    await page.waitForTimeout(900);
+    if (related) {
+      const tabs = page.locator('[data-rel-tab]');
+      if ((await tabs.count()) > 1) await tabs.last().click();
+      const all = page.locator('[data-rel-panel][data-active] [data-rel-all]');
+      if ((await all.count()) > 0) await all.click();
+      // The section under the abstract, with its heading at the top of the shot.
+      await page.locator('[data-related]').evaluate((node) => node.scrollIntoView({ block: 'start' }));
+      await page.waitForTimeout(400);
+    }
+    await page.screenshot({ path: `${OUT}/${name}.png`, fullPage: false });
+    await context.close();
+    console.log(`captured ${name}`);
+  }
+}
+
 // The reading list's editor, open, and its Done shelf opened. Nothing is changed: the
 // editor is shot and closed without saving. Skipped by name when nothing is saved.
 async function shootLibrary(browser) {
@@ -519,6 +576,7 @@ try {
   console.log('captured desktop-prefs and desktop-profile (dark, ocean, large, compact)');
   await shootLayouts(browser);
   await shootSurfaces(browser, await discoverDetails());
+  await shootSavedPaper(browser);
   await shootViews(browser);
   await shootLibrary(browser);
   await browser.close();
