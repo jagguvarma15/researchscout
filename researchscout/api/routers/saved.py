@@ -10,7 +10,13 @@ from sqlalchemy.orm import Session
 
 from researchscout.api.auth import User, require_user
 from researchscout.api.deps import get_session
-from researchscout.api.schemas import SavedIdList, SavedList, SavedPaperItem, SavedUpdate
+from researchscout.api.schemas import (
+    SavedIdList,
+    SavedList,
+    SavedPaperItem,
+    SavedPaperState,
+    SavedUpdate,
+)
 from researchscout.export import bibtex_export, csv_export
 from researchscout.retrieve.profile_cache import invalidate
 from researchscout.store.papers import get_paper
@@ -19,6 +25,7 @@ from researchscout.store.saved import (
     save_paper,
     saved_counts,
     saved_paper_ids,
+    saved_state,
     saved_tags,
     unsave_paper,
     update_saved,
@@ -78,6 +85,32 @@ def my_saved_ids(
 ) -> SavedIdList:
     """Just the saved paper ids - what the feed pages need without the whole library."""
     return SavedIdList(ids=saved_paper_ids(session, user.sub))
+
+
+@router.get("/me/saved/paper/{paper_id:path}")
+def my_saved_paper(
+    paper_id: str,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> SavedPaperState:
+    """Whether one paper is in the caller's list, and what they keep with it.
+
+    Under /me rather than beside the save routes: a GET at /papers/<id>/save would be
+    swallowed by the paper detail route, whose path converter takes the suffix as part of
+    the id. Declared before /me/saved for the same reason export is.
+    """
+    state = saved_state(session, user.sub, paper_id)
+    vocabulary = saved_tags(session, user.sub)
+    if state is None:
+        return SavedPaperState(saved=False, vocabulary=vocabulary)
+    return SavedPaperState(
+        saved=True,
+        status=state.status,
+        tags=state.tags,
+        note=state.note,
+        saved_at=state.saved_at,
+        vocabulary=vocabulary,
+    )
 
 
 @router.get("/me/saved/export")
