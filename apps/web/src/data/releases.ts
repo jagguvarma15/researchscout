@@ -34,6 +34,14 @@ export const MIN_API_VERSION = '0.23.0';
 
 export const RELEASES: Release[] = [
   {
+    version: '0.24.1',
+    date: '2026-12-04',
+    title: 'For You rows fit beside the preview',
+    highlights: [
+      'On For You, the reason a paper was picked has its own line beside the preview pane, instead of crowding out the keywords and pushing Dismiss off the row',
+    ],
+  },
+  {
     version: '0.24.0',
     date: '2026-12-03',
     title: 'A reading list you can work through',
