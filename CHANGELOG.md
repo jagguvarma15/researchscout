@@ -5,6 +5,16 @@ Every release of ResearchScout, newest first.
 Generated from `apps/web/src/data/releases.ts` by `node scripts/changelog.mjs` in
 `apps/web`. Edit that file, not this one; the web tests fail when they differ.
 
+## 0.25.0 - 4 December 2026
+
+**A paper page that knows your reading list**
+
+- A saved paper shows its place in your reading list on its own page: To read, Reading or Done, your tags and your note, with the same editor
+- Saving a paper on its page brings the card up at once; removing it takes the card away
+- Cited by, References and Similar are full rows now, with authors, signal, field, keywords and a save button, behind one tab strip
+- A long list of related papers shows its first six, with the rest one press away
+- The way back to the feed is at the top of the page
+
 ## 0.24.1 - 4 December 2026
 
 **For You rows fit beside the preview**
