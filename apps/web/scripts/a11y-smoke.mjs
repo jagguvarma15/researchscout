@@ -283,6 +283,44 @@ async function discoverDetails() {
   return paths;
 }
 
+
+// A paper from the reading list, whose page carries the reading-list card - one with more
+// than one related list when the account has such a paper, so the tab strip is covered
+// too. Null with the API down or nothing saved; the caller says what it skipped.
+async function discoverSavedPaper() {
+  try {
+    const saved = await fetch(`${BASE}/api/me/saved/ids`).then((r) => (r.ok ? r.json() : null));
+    const ids = (saved?.ids ?? []).slice(0, 12);
+    for (const id of ids) {
+      const related = await fetch(`${BASE}/api/papers/${id}/related`).then((r) => (r.ok ? r.json() : null));
+      const lists = ['cited_by', 'references', 'similar'].filter((key) => related?.[key]?.length > 0);
+      if (lists.length > 1) return `/papers/${id}`;
+    }
+    return ids.length > 0 ? `/papers/${ids[0]}` : null;
+  } catch {
+    return null;
+  }
+}
+
+// The paper page for a saved paper: the reading-list card, and each related list in turn -
+// a list that is not showing is not in the tree axe reads.
+async function auditSavedPaper(browser) {
+  const path = await discoverSavedPaper();
+  if (path === null) {
+    console.log('note: saved paper page not audited - nothing saved (API down?)');
+    return;
+  }
+  for (const { name, viewport } of WIDTHS) {
+    await auditPage(browser, `${name}, saved`, viewport, path);
+    await auditPage(browser, `${name}, saved, last related list`, viewport, path, null, async (page) => {
+      const tabs = page.locator('[data-rel-tab]');
+      if ((await tabs.count()) > 1) await tabs.last().click();
+      const all = page.locator('[data-rel-panel][data-active] [data-rel-all]');
+      if ((await all.count()) > 0) await all.click();
+    });
+  }
+}
+
 let browser;
 try {
   await waitForServer();
@@ -308,6 +346,7 @@ try {
   }
   await auditViewsMenu(browser);
   await auditLibrary(browser);
+  await auditSavedPaper(browser);
 } finally {
   await browser?.close();
   server.kill();
