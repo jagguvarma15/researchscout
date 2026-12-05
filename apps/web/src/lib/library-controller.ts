@@ -1,10 +1,14 @@
 // One listener for the reading list (pages/saved.astro): the status buttons on every row
 // and in the preview pane, the counts on the tabs and sections, where a row goes when its
-// status changes, and Undo.
+// status changes, and Undo. The paper page uses it too, for the one paper it is about.
 //
 // The rows are plain markup (components/LibraryStatus.astro holds a row's status, tags and
 // note in data attributes) and this module is the only script that changes them, the same
-// shape as the save and layout controllers. The page imports it; no other page does.
+// shape as the save and layout controllers. Only those two pages import it.
+//
+// On the paper page there is no row. The record lives in the page's reading-list card
+// ([data-library-card], which is also its [data-library-page] and [data-library-for]), and
+// the card shows or hides as the page's save button is pressed.
 //
 // Where a changed row goes depends on what the page is showing:
 // - grouped (the All tab): the row moves to the top of its new section;
@@ -19,7 +23,7 @@ import {
   STATUS_LABEL,
   type Status,
 } from './library';
-import { PREVIEW_SHOWN, ROWS_CHANGED } from './list-events';
+import { PREVIEW_SHOWN, ROWS_CHANGED, SAVE_CHANGED } from './list-events';
 import { prefersReducedMotion } from './motion';
 
 const ROW = 'li[data-paper-id]';
@@ -64,14 +68,21 @@ function rowFor(id: string): HTMLElement | null {
   );
 }
 
-function holderFor(id: string): HTMLElement | null {
-  return rowFor(id)?.querySelector<HTMLElement>('[data-library]') ?? null;
-}
-
 function mirrorsFor(id: string): HTMLElement[] {
   return [...document.querySelectorAll<HTMLElement>('[data-library-for]')].filter(
     (block) => block.dataset.libraryFor === id,
   );
+}
+
+function cardFor(id: string): HTMLElement | null {
+  return mirrorsFor(id).find((block) => block.hasAttribute('data-library-card')) ?? null;
+}
+
+function holderFor(id: string): HTMLElement | null {
+  const row = rowFor(id);
+  if (row) return row.querySelector<HTMLElement>('[data-library]');
+  // A page about one paper has no row: its reading-list card keeps the record itself.
+  return cardFor(id)?.querySelector<HTMLElement>('[data-library]') ?? null;
 }
 
 /** The paper a control or an edit button belongs to, in a row or in the preview pane. */
@@ -147,7 +158,8 @@ function controlsFor(id: string): HTMLElement[] {
   const mirrored = mirrorsFor(id).flatMap((block) => [
     ...block.querySelectorAll<HTMLElement>('.lib-status'),
   ]);
-  return holder ? [holder, ...mirrored] : mirrored;
+  // A card's own control is both the holder and inside a mirror: once is enough.
+  return [...new Set(holder ? [holder, ...mirrored] : mirrored)];
 }
 
 function paint(id: string, status: Status): void {
@@ -385,14 +397,36 @@ function renderPane(id: string): void {
   edit.type = 'button';
   edit.className = 'btn btn-ghost pv-library-edit';
   edit.dataset.editLibrary = '';
-  edit.textContent =
-    entry.tags.length > 0 || entry.note ? 'Edit tags and note' : 'Add tags or a note';
+  edit.textContent = editLabel(entry);
   block.append(edit);
 
   // Beside the other things a reader does with the paper, not under a long abstract.
   const actions = article.querySelector('.pv-actions');
   if (actions) actions.after(block);
   else article.append(block);
+}
+
+function editLabel(entry: LibraryEntry): string {
+  return entry.tags.length > 0 || entry.note ? 'Edit tags and note' : 'Add tags or a note';
+}
+
+/** Bring the paper page's reading-list card in line with the record it holds. */
+function renderCard(id: string): void {
+  const card = cardFor(id);
+  const entry = libraryEntry(id);
+  if (!card || !entry) return;
+  const tags = card.querySelector<HTMLElement>('[data-library-tags]');
+  if (tags) {
+    tags.replaceChildren(...entry.tags.map(tagLink));
+    tags.hidden = entry.tags.length === 0;
+  }
+  const note = card.querySelector<HTMLElement>('[data-library-note]');
+  if (note) {
+    note.textContent = entry.note ?? '';
+    note.hidden = entry.note === null;
+  }
+  const edit = card.querySelector<HTMLElement>('[data-edit-library]');
+  if (edit) edit.textContent = editLabel(entry);
 }
 
 /** The editor saved: bring the row and the preview pane in line with what was stored. */
@@ -403,7 +437,30 @@ export function applyLibraryEdit(id: string, change: { tags: string[]; note: str
   holder.dataset.note = change.note ?? '';
   renderRow(id);
   renderPane(id);
+  renderCard(id);
   announce('Saved your tags and note');
+}
+
+/**
+ * The page's save button changed for the paper a card is about. Removing a paper deletes
+ * what was kept with it, so a card that comes back starts from an empty record.
+ */
+function onSaveChanged(event: Event): void {
+  const detail = (event as CustomEvent<{ id?: string; saved?: boolean }>).detail;
+  if (typeof detail?.id !== 'string') return;
+  const card = cardFor(detail.id);
+  if (!card) return;
+  if (!detail.saved) {
+    const holder = holderFor(detail.id);
+    if (holder) {
+      holder.dataset.tags = '[]';
+      holder.dataset.note = '';
+    }
+    paint(detail.id, 'to-read');
+    renderCard(detail.id);
+    if (undo?.id === detail.id) hideToast();
+  }
+  card.hidden = !detail.saved;
 }
 
 // --- listeners ----------------------------------------------------------------------
@@ -418,7 +475,7 @@ function onClick(event: MouseEvent): void {
     if (!offer) return;
     hideToast();
     void setStatus(offer.id, offer.to, { back: offer.origin, undoable: false }).then(() => {
-      rowFor(offer.id)
+      (rowFor(offer.id) ?? cardFor(offer.id))
         ?.querySelector<HTMLElement>('.lib-status [aria-pressed="true"]')
         ?.focus({ preventScroll: true });
     });
@@ -444,6 +501,7 @@ export function initLibraryController(): void {
   started = true;
   document.addEventListener('click', onClick);
   document.addEventListener(PREVIEW_SHOWN, onPreviewShown);
+  document.addEventListener(SAVE_CHANGED, onSaveChanged);
   // A new page has its own rows and its own message line; an Undo from the last one would
   // point at a row that is gone.
   document.addEventListener('astro:page-load', hideToast);
