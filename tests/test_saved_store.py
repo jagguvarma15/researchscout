@@ -10,6 +10,7 @@ from researchscout.store.saved import (
     save_paper,
     saved_counts,
     saved_ids,
+    saved_state,
     saved_tags,
     unsave_paper,
     update_saved,
@@ -47,6 +48,30 @@ def test_save_unsave_roundtrip(session: Session) -> None:
     assert unsave_paper(session, "user-1", "arxiv:2401.00001") is True
     assert unsave_paper(session, "user-1", "arxiv:2401.00001") is False
     assert list_saved(session, "user-1") == []
+
+
+def test_saved_state_reads_one_paper_for_one_reader(session: Session) -> None:
+    upsert_paper(session, _paper("2401.00001"))
+    upsert_paper(session, _paper("2401.00002"))
+    _account(session, "user-1")
+    _account(session, "user-2")
+    save_paper(session, "user-1", "arxiv:2401.00001")
+    fresh = saved_state(session, "user-1", "arxiv:2401.00001")
+    assert fresh is not None
+    assert (fresh.status, fresh.tags, fresh.note) == ("to-read", [], None)
+    update_saved(
+        session,
+        "user-1",
+        "arxiv:2401.00001",
+        {"status": "reading", "tags": ["rl"], "note": "again"},
+    )
+    kept = saved_state(session, "user-1", "arxiv:2401.00001")
+    assert kept is not None
+    assert (kept.status, kept.tags, kept.note) == ("reading", ["rl"], "again")
+    assert kept.saved_at is not None
+    # Not saved, and somebody else's save, both read as nothing.
+    assert saved_state(session, "user-1", "arxiv:2401.00002") is None
+    assert saved_state(session, "user-2", "arxiv:2401.00001") is None
 
 
 def test_lists_are_per_user(session: Session) -> None:
