@@ -7,6 +7,8 @@
 // a browser-cached copy, a restored back/forward page, a fragment injected later - shows
 // the state the reader left, not the one the server saw.
 
+import { SAVE_CHANGED } from './list-events';
+
 const MEMORY_KEY = 'rs-save-memory';
 // How long a toggle outranks what the server rendered. Longer than the brief private cache
 // on paper pages (15 seconds) with room to spare, and short enough that a change made in
@@ -73,6 +75,12 @@ function paint(button: HTMLButtonElement, saved: boolean): void {
   button.title = label;
 }
 
+// For whatever else on the page shows a paper's place in the reading list (the card on the
+// paper page): it follows the buttons rather than asking the server again.
+function notify(id: string, saved: boolean): void {
+  document.dispatchEvent(new CustomEvent(SAVE_CHANGED, { detail: { id, saved } }));
+}
+
 function statusOf(button: HTMLButtonElement): HTMLElement | null {
   return button.parentElement?.querySelector<HTMLElement>('[data-save-status]') ?? null;
 }
@@ -106,8 +114,12 @@ export function reconcileSaveButtons(root: ParentNode = document): void {
   prune(Date.now());
   if (memory.size === 0) return;
   for (const button of root.querySelectorAll<HTMLButtonElement>('button[data-save]')) {
-    const entry = memory.get(button.dataset.save ?? '');
-    if (entry && entry.saved !== isSaved(button)) paint(button, entry.saved);
+    const id = button.dataset.save ?? '';
+    const entry = memory.get(id);
+    if (entry && entry.saved !== isSaved(button)) {
+      paint(button, entry.saved);
+      notify(id, entry.saved);
+    }
   }
 }
 
@@ -142,6 +154,7 @@ async function toggle(button: HTMLButtonElement): Promise<void> {
   prune(now);
   memory.set(paperId, { saved: next, at: now });
   storeMemory();
+  notify(paperId, next);
   // The pop belongs to the button that was pressed, and only when it saved something.
   if (next) button.classList.add('pop');
 }
