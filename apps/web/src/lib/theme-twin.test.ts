@@ -5,6 +5,7 @@ import {
   DENSITIES,
   FONT_SIZES,
   MOTIONS,
+  OPENEDS,
   RAILS,
   SPLITS,
   VIEWS,
@@ -65,6 +66,7 @@ beforeEach(() => {
     'data-width',
     'data-rail',
     'data-split',
+    'data-opened',
     'data-account-prefs',
   ]) {
     document.documentElement.removeAttribute(name);
@@ -122,6 +124,13 @@ describe('the inline script applies what the typed module stored', () => {
     document.documentElement.removeAttribute('data-rail');
     runInlineScript();
     expect(document.documentElement.getAttribute('data-rail')).toBe(rail);
+  });
+
+  it.each(OPENEDS)('opened papers %s', (opened) => {
+    updatePrefs({ opened });
+    document.documentElement.removeAttribute('data-opened');
+    runInlineScript();
+    expect(document.documentElement.getAttribute('data-opened')).toBe(opened);
   });
 
   // The pane is the one preference stored as its absence: every stored value turns the
