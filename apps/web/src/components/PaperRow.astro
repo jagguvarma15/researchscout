@@ -541,6 +541,60 @@ const revision = versionLabel(paper);
     .row.going {
       transform: translateX(0.75rem);
     }
+    /* Short rows. In a list that opts in to views, a title press on a phone raises the
+       paper in a sheet (lib/paper-sheet.ts), and the sheet has the abstract and the way to
+       the PDF. So the row is something to scan - the title, one line of who, one line of
+       what it is about - and a screen holds twice the papers. Cards are left alone: a
+       reader who chose them chose to see the abstracts. The same cuts the list makes
+       beside the preview pane on a wide window, for the same reason. */
+    :global(html:not([data-view='cards']) ul[data-views]) .abstract,
+    :global(html:not([data-view='cards']) ul[data-views]) .quick,
+    :global(html:not([data-view='cards']) ul[data-views]) .kw:nth-of-type(n + 3),
+    :global(html:not([data-view='cards']) ul[data-views]) .badge:not(.badge-primary) {
+      display: none;
+    }
+    :global(html:not([data-view='cards']) ul[data-views]) .meta {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    /* One unwrapped line of chips - except on the reading list, whose row carries the
+       status buttons and the reader's own tags and needs the room to wrap. */
+    :global(html:not([data-view='cards']) ul[data-views]) .tags:not(:has(:global(.lib-status))) {
+      flex-wrap: nowrap;
+    }
+    :global(html:not([data-view='cards']) ul[data-views]) .kw {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    :global(html:not([data-view='cards']) ul[data-views]) .dismiss {
+      margin-left: auto;
+    }
+    /* Where the line starts with a meter there is room for one keyword, not two halves. */
+    :global(html:not([data-view='cards']) ul[data-views]) .tags:has(> :global(.sig)) .kw:nth-of-type(n + 2) {
+      display: none;
+    }
+    /* A page's own pill (For You's reason for a pick) is a sentence: it takes a line of
+       its own under the chips, cut with an ellipsis, as it does beside the pane. */
+    :global(html:not([data-view='cards']) ul[data-views]) .tags:has(> :global(.reason)) {
+      flex-wrap: wrap;
+    }
+    :global(html:not([data-view='cards']) ul[data-views]) .tags:has(> :global(.reason)) .kw {
+      flex: 1 1 0;
+      max-width: max-content;
+    }
+    :global(html:not([data-view='cards']) ul[data-views]) .tags > :global(.reason) {
+      order: 1;
+      display: block;
+      flex: 0 0 100%;
+      min-width: 0;
+      padding: 0;
+      border-radius: 0;
+      background: none;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
   }
 
   /* View modes -------------------------------------------------------------------------
