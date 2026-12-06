@@ -1,6 +1,10 @@
 // Versions, compared and remembered. The pure half of the release machinery: nothing here
-// imports the release list, so the rail and the footer - which ship on every page - can use
-// it without carrying the whole changelog in their bundles. Callers pass the versions in.
+// imports the release list, so the rail - which ships on every page - can use it without
+// carrying the whole changelog in its bundle. Callers pass the versions in.
+//
+// The rail loads this before anything else on the page runs, so only what it and the
+// changelog page need lives here. What the footer and the about page say about a build
+// (lib/release-skew.ts) arrives with the footer, which waits for an idle moment.
 
 /** Where the newest release a reader has opened the changelog at is kept. */
 export const SEEN_KEY = 'rs-seen-release';
@@ -51,34 +55,6 @@ export function hasSeen(seen: string | null, newest: string): boolean {
 export function isUnseen(seen: string | null, newest: string): boolean {
   if (!parseVersion(newest)) return false;
   return !hasSeen(seen, newest) || compareVersions(newest, seen as string) > 0;
-}
-
-/**
- * Whether the API is older than this build of the site needs. An API that reports nothing
- * readable is not called old: the footer would be accusing a backend it simply could not
- * hear from, and the status line already covers that.
- */
-export function apiTooOld(apiVersion: string | null | undefined, needed: string): boolean {
-  return parseVersion(apiVersion) !== null && compareVersions(apiVersion as string, needed) < 0;
-}
-
-export function skewMessage(apiVersion: string, needed: string): string {
-  return (
-    `The API is on ${apiVersion} and this page needs ${needed}. ` +
-    'Some features may be unavailable until the backend finishes deploying.'
-  );
-}
-
-/** A commit as the seven characters people quote, or '' when there is none. */
-export function shortSha(sha: string | null | undefined): string {
-  const clean = (sha ?? '').trim();
-  return /^[0-9a-f]{7,40}$/i.test(clean) ? clean.slice(0, 7) : '';
-}
-
-/** "1.0.0 (a1b2c3d)", or the bare version when the build carries no commit. */
-export function versionStamp(version: string, sha: string | null | undefined): string {
-  const short = shortSha(sha);
-  return short ? `${version} (${short})` : version;
 }
 
 export function readSeen(): string | null {
