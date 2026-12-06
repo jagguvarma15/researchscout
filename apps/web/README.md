@@ -217,6 +217,58 @@ its own, drives the status buttons from a row and from the pane, Undo, the edito
 counts, the keyboard past the closed shelf, the table column and the phone layout, and
 removes the papers again.
 
+## New since the last visit, opened papers, first run
+
+Three things the feed knows about the reader. None needs a migration and each degrades to
+nothing against an API that does not have its half yet.
+
+- **New since the last visit.** `src/middleware.ts` keeps a device cookie, `rs-visit`
+  (`{prev, last}`, httpOnly, a year), for signed-in renders of the shell only: `last` is
+  the latest request, rewritten at most every five minutes, and a gap of more than thirty
+  minutes starts a new visit, moving the old `last` to `prev`. `prev` is what "since"
+  means and it holds still for a whole visit (`advanceVisit` in `src/lib/visit.ts`). The
+  page reads it as `Astro.locals.visit.since`. The front page asks for the count in the
+  same `Promise.all` as the list (`arrived_since` on `GET /v1/papers`, `limit=1`, same
+  filters) and shows it as a pill beside the heading, linking to `?new=1`, which adds the
+  facet to the list itself and a chip to remove it. Rows whose `arrived_at` is later carry
+  a dot and a hidden phrase for screen readers (`fresh` on `PaperRow`). The day in the
+  label ("yesterday", "Tuesday") is in the reader's zone: the layout's script writes the
+  zone name to `rs-tz` (`rememberZone`), and until that cookie exists the label says
+  "your last visit" rather than guess. An API that sends no `arrived_at` would ignore the
+  facet and count everything, so the page checks for the field before it shows a number.
+- **Opened papers.** `GET /v1/me/seen/ids` lists what the account clicked, dwelt on or
+  opened the PDF of in the last thirty days, read beside the list on the feed, search and
+  For You. `PaperRow` takes `opened`: `undefined` means the page does not track opens and
+  no mark is rendered at all; a boolean renders the mark (a check and the word, at the
+  head of the byline, never colour alone) hidden until the row has the `opened` class.
+  That is how a press marks a row at once without a reload - `markOpened` in
+  `src/lib/opened.ts`, called by `Telemetry.svelte` for a title or quick-link press and by
+  `preview-controller.ts` when the keyboard moves the pane to a row, which is also logged
+  as a click with surface `preview` (the row the pane selects on its own is neither). The
+  table has no room for the word and draws a tick before the title. "Dim opened papers"
+  in settings stores `opened: 'off'` (`html[data-opened='off']`), which hides all of it;
+  like `split`, only the non-default value is kept.
+- **First run.** `src/components/SetupCard.astro` is rendered above the feed when the
+  account has no interests and nothing saved, or when the address asks for it
+  (`/?setup=1`, where For You's "0 interests" line points). Plain markup with
+  `src/lib/setup-controller.ts` behind it: fields are toggle buttons, topics are chips
+  cloned from a `<template>`, a layout preset applies at once to the page behind, and
+  saving writes the lot through `PUT /api/me/interests` and opens For You. "Not now" only
+  removes the card. Either way the browser gets `rs-setup=done`, and so does any browser
+  the server sees an established account from, so the front page stops asking the API
+  for interests on every render. The topic form's submit listener is registered in the
+  capture phase: the client router listens for unprevented GET forms and would otherwise
+  navigate before the controller ran. The card has no scoped style block: its rules are
+  `src/styles/setup.css`, imported by address (`?url`) and linked through the layout's
+  `head` slot only on the renders that show the card, so they stay out of the feed's
+  blocking sheet for everyone else. `verify-styles` fails the build if that sheet goes
+  missing.
+
+`node scripts/feed-smoke.mjs` (API up, after a build) plays a returning reader, a first
+visit and a browser with no zone; opens rows by press and by keyboard and checks what is
+logged; switches the treatment off; and drives the card through choosing, saving and
+"Not now". Beacons and the save are answered by the probe and never reach the API.
+
 ## Paper versions
 
 The API sends two facts about revisions and they are deliberately separate: `revised_at`
