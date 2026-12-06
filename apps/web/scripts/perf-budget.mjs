@@ -48,8 +48,14 @@ const BUDGETS = {
   // learned to show what the reader has opened and what arrived since their last visit:
   // both are classes the server renders, so the rules have to be there at first paint.
   // The first-run card's rules are not in this number (styles/setup.css is linked only
-  // when the card is drawn). The feed measures 24.7 now.
-  blockingCss: 25,
+  // when the card is drawn). Raised from 25 to 25.5 for the phone: the bottom bar and the
+  // short rows are what a phone paints first, so their rules cannot arrive later, and they
+  // came to about 330 bytes. The same change took the pane's rules out of every page -
+  // "a sheet that loads with the pane" above had never been true: the build wrote that
+  // sheet into each page's HTML as an inline block, which this number does not count.
+  // It, and the phone sheet's, now travel inside their modules (lib/lazy-styles.ts), and
+  // verify-styles.mjs fails if either turns up in a page again. The feed measures 25.0.
+  blockingCss: 25.5,
   // Omnibox, theme toggle, rail - plus the terms dialog for a reader who still owes it.
   eagerIslands: 4,
 };
