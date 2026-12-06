@@ -30,6 +30,13 @@ import 'katex/dist/katex.min.css';
 //   .row-head, .meta or .tags. A page may bring two more cells through the extra slot -
 //   .lib-status and .lib-edit, the reading list's, together in a .lib-tools wrapper - and
 //   the table gives them columns only where a row has them.
+// - A row on a page that knows where the reader has been carries a .seen mark at the head
+//   of its byline, shown only once the row has the class `opened`. The mark being there at
+//   all is the signal lib/opened.ts reads as "this page tracks opens", so a press can mark
+//   a row at once; html[data-opened='off'] is the reader's switch for the whole treatment.
+// - `fresh` (arrived since the reader's last visit) draws its dot as the title's ::before
+//   rather than as an element, so the table's cells and the title's text stay what they
+//   were; the words for it are the visually hidden .fresh-note in the byline.
 // - A revised paper carries its mark twice in .rev: the phrase the list writes
 //   ("v3, revised Nov 30") and the short form a table cell has room for ("v3"). Exactly
 //   one is visible at a time and the phrase is the one a screen reader always hears.
@@ -59,6 +66,11 @@ interface Props {
   /* The list's own top score: retrieval scores are small absolute numbers, so the meter
      reads relative within the list it sits in, not against an imaginary 1.0. */
   signalMax?: number;
+  /* Defined when the page knows which papers this reader has opened: true marks the row,
+     false leaves it ready to be marked the moment they open it. */
+  opened?: boolean;
+  /* The paper arrived since the reader's last visit. */
+  fresh?: boolean;
 }
 
 const {
@@ -69,6 +81,8 @@ const {
   dismissible = false,
   density = 'full',
   signalMax = 1,
+  opened,
+  fresh = false,
 } = Astro.props;
 
 // Venue when known, otherwise the arXiv comment ("14 pages, accepted at ...").
@@ -91,7 +105,7 @@ const revision = versionLabel(paper);
 ---
 
 <li
-  class:list={['row', { compact: density === 'compact' }]}
+  class:list={['row', { compact: density === 'compact', opened: opened === true, fresh }]}
   data-paper-id={paper.id}
   data-rank={rank}
 >
@@ -111,6 +125,16 @@ const revision = versionLabel(paper);
     {saved !== undefined && <SaveButton paperId={paper.id} saved={saved} />}
   </div>
   <p class="meta">
+    {fresh && <span class="fresh-note">New since your last visit. </span>}
+    {
+      opened !== undefined && (
+        <span class="seen">
+          <Icon name="lucide:check" aria-hidden="true" />
+          Opened
+          <span class="sep">{' · '}</span>
+        </span>
+      )
+    }
     <span class="authors">
       {
         paper.authors
@@ -316,6 +340,53 @@ const revision = versionLabel(paper);
     color: var(--muted);
     font-size: var(--text-xs);
     margin: 0.4rem 0 0;
+  }
+  /* Where the reader has been. An opened paper steps back - its title drops to the
+     byline's ink and a lighter weight - and says so in words at the head of the byline,
+     so the difference is never carried by colour alone. The row being previewed keeps its
+     full title: it is the one thing on the page being read right now. */
+  .seen {
+    display: none;
+    white-space: nowrap;
+  }
+  .seen :global(svg) {
+    width: 0.85em;
+    height: 0.85em;
+    margin-right: 0.2em;
+    vertical-align: -0.08em;
+  }
+  :global(html:not([data-opened='off'])) .row.opened .seen {
+    display: inline;
+  }
+  :global(html:not([data-opened='off'])) .row.opened:not([aria-current='true']) .title {
+    color: var(--muted);
+    font-weight: var(--weight-medium);
+  }
+  :global(html:not([data-opened='off'])) .row.opened:not([aria-current='true']) .title:hover {
+    color: var(--accent);
+  }
+  /* New since the last visit: a dot ahead of the title. Once the paper has been opened it
+     is no longer news, and the opened mark takes over. */
+  .row.fresh .title::before {
+    content: '';
+    display: inline-block;
+    width: 0.5rem;
+    height: 0.5rem;
+    margin-right: 0.5rem;
+    border-radius: var(--radius-full);
+    background: var(--accent);
+    vertical-align: 0.12em;
+  }
+  :global(html:not([data-opened='off'])) .row.fresh.opened .title::before {
+    content: none;
+  }
+  .fresh-note {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .note,
   .cites {
@@ -620,6 +691,7 @@ const revision = versionLabel(paper);
       display: none;
     }
     :global(html[data-view='table'] ul[data-views]) .rev-long,
+    :global(html[data-view='table'] ul[data-views]) .seen,
     :global(html[data-view='table'] ul[data-views]) .cites .unit {
       position: absolute;
       width: 1px;
@@ -627,6 +699,23 @@ const revision = versionLabel(paper);
       overflow: hidden;
       clip-path: inset(50%);
       white-space: nowrap;
+    }
+    /* A one-line row has no byline to say "Opened" in, so the word is clipped above and
+       a drawn tick stands ahead of the title in its place. */
+    :global(html[data-view='table']:not([data-opened='off']) ul[data-views])
+      .row.opened
+      .title::before {
+      content: '';
+      display: inline-block;
+      width: 0.3em;
+      height: 0.6em;
+      margin: 0 0.6em 0.1em 0.15em;
+      border: solid currentColor;
+      border-width: 0 0.12em 0.12em 0;
+      border-radius: 0;
+      background: none;
+      transform: rotate(45deg);
+      vertical-align: baseline;
     }
     /* Everything in the chip strip is hidden except the three cells the table has a
        column for; the selectors that bring those back are more specific than this one. */
