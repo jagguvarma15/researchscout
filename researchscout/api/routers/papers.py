@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -74,6 +75,7 @@ def papers_index(
     keyword: Annotated[list[str] | None, Query()] = None,
     min_citations: Annotated[int | None, Query(ge=0)] = None,
     revised: Annotated[bool | None, Query()] = None,
+    arrived_since: Annotated[datetime | None, Query()] = None,
     sort: Annotated[Literal["newest", "citations", "activity"], Query()] = "newest",
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -83,7 +85,10 @@ def papers_index(
     ``subject`` names a field (repeat it to widen); ``topic`` names a technique. Values within
     an axis are alternatives and the axes narrow each other, so ``subject=ai&topic=rl`` means
     machine learning papers about reinforcement learning. ``revised=true`` keeps only papers
-    their authors have revised since first submitting them.
+    their authors have revised since first submitting them. ``arrived_since`` keeps only
+    papers this corpus first stored at or after that moment (a time without a zone is read
+    as UTC), which is how a returning reader asks for what is new to them; each item's
+    ``arrived_at`` is the moment it compares.
 
     Under ``q`` the facets still apply to both retrieval legs, but ``sort``/``offset`` are
     inert and ``total`` is null — search returns at most ``limit`` ranked results.
@@ -109,6 +114,11 @@ def papers_index(
         keywords=keyword or None,
         min_citations=min_citations,
         revised=revised or None,
+        arrived_since=(
+            arrived_since.replace(tzinfo=UTC)
+            if arrived_since is not None and arrived_since.tzinfo is None
+            else arrived_since
+        ),
     )
     if q:
         # The feed's search box stays on the fast first-stage path; ask/chat rerank instead.
