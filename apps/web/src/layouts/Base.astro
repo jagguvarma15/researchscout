@@ -13,6 +13,7 @@ import newsreaderLatin from '@fontsource-variable/newsreader/files/newsreader-la
 import { ClientRouter } from 'astro:transitions';
 import { Icon } from 'astro-icon/components';
 import AvatarMenu from '../components/AvatarMenu.svelte';
+import BottomNav from '../components/BottomNav.astro';
 import FooterStatus from '../components/FooterStatus.svelte';
 import Omnibox from '../components/Omnibox.svelte';
 import SettingsDrawer from '../components/SettingsDrawer.svelte';
@@ -141,6 +142,17 @@ const webSha = process.env.VERCEL_GIT_COMMIT_SHA ?? null;
       initLayoutController();
       initPrefsSync();
       initErrorReporting();
+
+      // What only a phone needs - the bottom bar's Scout button and the paper sheet - is
+      // fetched only at a phone's width, and from here rather than as an island of its
+      // own: code it shares with this script is then already on the page, where a separate
+      // entry would have split it into extra requests for every reader.
+      const phone = window.matchMedia('(max-width: 40rem)');
+      const phoneKit = () => {
+        if (phone.matches) void import('../lib/phone-controller').then((kit) => kit.initPhoneController());
+      };
+      phoneKit();
+      phone.addEventListener('change', phoneKit);
     </script>
   </head>
   <body>
@@ -225,6 +237,9 @@ const webSha = process.env.VERCEL_GIT_COMMIT_SHA ?? null;
         </p>
       </div>
     </footer>
+    {/* The phone's navigation: plain markup, hidden above 40rem by its own styles. The
+        code behind its Scout button is fetched at that width by the script in the head. */}
+    <BottomNav current={Astro.url.pathname} />
     {termsOutstanding && account && <TermsGate client:load version={account.terms_required} />}
     {/* Direct children of body, outside every transition:name wrapper - a name creates a
         stacking context that would trap these fixed overlays under later siblings. */}
@@ -463,9 +478,10 @@ const webSha = process.env.VERCEL_GIT_COMMIT_SHA ?? null;
     .site-nav .btn {
       padding: 0.35rem 0.6rem;
     }
-    /* The hamburger keeps its square padding at every width. */
+    /* The bottom bar's More opens the drawer here, so the header gives the space back
+       to the search field. */
     .site-nav .rail-trigger {
-      padding: 0.4rem;
+      display: none;
     }
     .brand-word {
       display: none;
