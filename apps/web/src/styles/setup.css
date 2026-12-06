@@ -1,0 +1,207 @@
+/* The first-run card (components/SetupCard.astro). A stylesheet of its own, linked by the
+   card where it is rendered, and not a scoped block: a page's scoped styles are bundled
+   into its blocking sheet whether or not the component renders, and this card is drawn for
+   a new account and almost never again. Every rule is under .setup for that reason, and
+   the card's own rule is .card.setup: this sheet is linked ahead of the page's bundled
+   ones, so a single class here would lose to the global .card that follows it. */
+
+.card.setup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  margin-bottom: var(--space-5);
+  padding: var(--space-5);
+  border: 1px solid var(--accent);
+}
+.setup .setup-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+.setup .setup-intro {
+  flex: 1;
+  min-width: 0;
+}
+.setup h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--track-tight);
+}
+.setup .lede {
+  margin: 0.35rem 0 0;
+  max-width: 62ch;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.setup .skip,
+.setup .add {
+  flex: none;
+  padding: 0.4rem 0.9rem;
+}
+.setup .group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+}
+.setup .group .micro-label {
+  margin: 0;
+}
+.setup .options,
+.setup .chosen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.setup .chosen {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.setup .chosen:empty {
+  display: none;
+}
+/* A field is a toggle: outlined at rest, filled once chosen. The pressed state changes
+   the border and the fill together, and is exposed as aria-pressed, so it is not
+   carried by colour alone. */
+.setup .option {
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--line-strong, var(--line));
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+.setup .option:hover {
+  border-color: var(--accent);
+}
+.setup .option[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: var(--weight-semibold);
+}
+.setup .topics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.setup .topic {
+  gap: 0.15rem;
+  padding: 0.2rem 0.3rem 0.2rem 0.75rem;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+.setup .remove {
+  display: inline-grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.setup .remove:hover {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.setup .remove svg {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+.setup input {
+  flex: 1;
+  min-width: min(100%, 16rem);
+  height: 2.4rem;
+  padding: 0 0.9rem;
+  border: 1px solid var(--line-strong, var(--line));
+  border-radius: var(--radius-full);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+.setup .presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+.setup .preset {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+  padding: 0.7rem 0.8rem;
+  border: 2px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-out);
+}
+.setup .preset:hover {
+  border-color: var(--line-strong, var(--muted));
+}
+.setup .preset[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.setup .preset-name {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+.setup .preset-blurb {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 1.35;
+}
+.setup .preset[aria-pressed='true'] .preset-blurb {
+  color: var(--accent-ink);
+}
+.setup .setup-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.9rem;
+}
+.setup .tally {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.setup .error {
+  color: var(--danger, var(--accent-ink));
+  font-size: var(--text-sm);
+}
+.setup .error:empty {
+  display: none;
+}
+@media (max-width: 40rem) {
+  .card.setup {
+    padding: var(--space-4);
+  }
+  .setup .setup-head {
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+  .setup .presets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .setup .option {
+    padding: 0.45rem 0.9rem;
+  }
+  .setup .setup-foot .btn {
+    width: 100%;
+  }
+}
