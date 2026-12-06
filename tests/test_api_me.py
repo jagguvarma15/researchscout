@@ -161,6 +161,15 @@ def test_the_preview_pane_is_kept_only_when_it_was_turned_off(
     assert bad.status_code == 422
 
 
+def test_turning_off_the_opened_mark_is_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = _client(monkeypatch, _Store(UserRow(sub="local")))
+    off = client.patch("/v1/me", json={"prefs": {"v": 2, "at": 1000, "opened": "off"}}).json()
+    assert off["prefs"] == {"v": 2, "at": 1000, "opened": "off"}
+    # Only the departure from the default has a value; anything else is refused.
+    bad = client.patch("/v1/me", json={"prefs": {"v": 2, "at": 2000, "opened": "on"}})
+    assert bad.status_code == 422
+
+
 def test_an_older_prefs_envelope_does_not_replace_a_newer_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
