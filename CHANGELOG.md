@@ -5,6 +5,17 @@ Every release of ResearchScout, newest first.
 Generated from `apps/web/src/data/releases.ts` by `node scripts/changelog.mjs` in
 `apps/web`. Edit that file, not this one; the web tests fail when they differ.
 
+## 0.27.0 - 5 December 2026
+
+**ResearchScout on a phone**
+
+- A phone gets a bar along the bottom: Feed, For you, Scout, Reading list, and More for everything else
+- Rows are shorter on a phone - the title, who wrote it, one line of what it is about - so a screen holds about twice the papers
+- Tapping a title raises the paper in a sheet over the list: the abstract, Save, Read PDF and the way to its full page, and on the reading list its status, tags and note
+- The sheet closes with a pull down, a tap outside, Close or Back, and the list is where you left it
+- The header stays put when a panel or the drawer opens on a page that has been scrolled
+- Every page is a little lighter: the styles for the preview pane now load with the pane instead of with every page
+
 ## 0.26.0 - 5 December 2026
 
 **A feed that knows where you left off**
