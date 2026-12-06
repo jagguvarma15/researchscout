@@ -12,7 +12,9 @@
 
 import '../styles/preview.css';
 
+import { logEvent } from './events';
 import { PREVIEW_SHOWN, ROWS_CHANGED } from './list-events';
+import { markOpened } from './opened';
 import { PREFS_EVENT } from './prefs';
 import { reconcileSaveButtons } from './save-controller';
 
@@ -214,7 +216,20 @@ function move(step: 1 | -1): void {
   const next = at === -1 ? (step === 1 ? 0 : list.length - 1) : at + step;
   const row = list[Math.min(Math.max(next, 0), list.length - 1)];
   const id = row?.dataset.paperId;
-  if (id && id !== current) void selectPaper(id, { url: true, scroll: true });
+  if (!id || id === current) return;
+  // Reading a paper in the pane is opening it. A press on a title is logged by the page's
+  // own telemetry like any other click; a keyboard move has no click to log, so it is
+  // recorded here - and only on a page that tracks opens, which a signed-out one does not.
+  if (markOpened(row)) {
+    const rank = Number(row.dataset.rank);
+    logEvent({
+      event: 'click',
+      paper_id: id,
+      rank: row.dataset.rank !== undefined && Number.isInteger(rank) ? rank : undefined,
+      surface: 'preview',
+    });
+  }
+  void selectPaper(id, { url: true, scroll: true });
 }
 
 /** Bring the pane in line with the page: on arrival, on a toggle, on a resize. */
