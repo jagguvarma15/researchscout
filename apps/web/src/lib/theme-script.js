@@ -1,5 +1,6 @@
 // The one inline script on the site: it applies every appearance and layout preference
-// before first paint - theme, accent, type size, density, motion, feed view, width, rail -
+// before first paint - theme, accent, type size, density, motion, feed view, width, rail,
+// the preview pane, the opened-paper treatment -
 // so there is no flash of the wrong look or a list that re-flows into a table, and it
 // keeps two promises across client-router navigations: the preferences survive
 // the swap, and a slow navigation shows a progress bar. It lives here as a string rather
@@ -74,6 +75,7 @@ export const THEME_SCRIPT = `
         // The preview pane is on unless it was turned off: the stored value names the
         // departure, and the attribute the stylesheets read names the pane being there.
         set('split', pick(prefs.split, ['off']) ? null : 'on');
+        set('opened', pick(prefs.opened, ['off']));
       };
       applyPrefs();
       // The client router replaces every attribute on <html> and the head's metas during
