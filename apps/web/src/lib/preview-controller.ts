@@ -7,27 +7,25 @@
 // wide enough (see loadPreviewWhenNeeded in layout-controller.ts), so it costs a reader
 // who never uses it nothing.
 //
-// What goes into the pane is HTML this site's own server rendered for the paper
-// (/partials/paper/<id>), with titles and abstracts escaped there like on any page.
+// What goes into the pane is the paper's fragment (lib/paper-fragment.ts, which the phone's
+// sheet shares): HTML this site's own server rendered, escaped there like any page.
 
-import '../styles/preview.css';
+import previewStyles from '../styles/preview.css?inline';
 
 import { logEvent } from './events';
+import { adoptStyles } from './lazy-styles';
 import { PREVIEW_SHOWN, ROWS_CHANGED } from './list-events';
 import { markOpened } from './opened';
+import { adornFragment, clearFragments, failureNote, fetchFragment, heldFragment } from './paper-fragment';
 import { PREFS_EVENT } from './prefs';
-import { reconcileSaveButtons } from './save-controller';
 
 // Below this the pane is not shown and titles are ordinary links again.
 const WIDE = '(min-width: 80rem)';
 const ROWS = 'ul[data-views] li[data-paper-id]';
 const PARAM = 'p';
-// Enough to move back and forth over a screenful without refetching.
-const CACHE_MAX = 12;
 // A fetch faster than this never shows the dimmed state.
 const BUSY_AFTER_MS = 160;
 
-const cache = new Map<string, string>();
 let started = false;
 let current: string | null = null;
 let inflight: AbortController | null = null;
@@ -67,15 +65,6 @@ function rowFor(id: string): HTMLElement | null {
   return rows().find((row) => row.dataset.paperId === id) ?? null;
 }
 
-function remember(id: string, html: string): void {
-  cache.delete(id);
-  cache.set(id, html);
-  if (cache.size > CACHE_MAX) {
-    const oldest = cache.keys().next().value;
-    if (oldest !== undefined) cache.delete(oldest);
-  }
-}
-
 function setUrl(id: string | null): void {
   const url = new URL(window.location.href);
   if (id === null) url.searchParams.delete(PARAM);
@@ -111,24 +100,9 @@ function show(id: string, html: string): void {
   const container = pane();
   if (container) container.scrollTop = 0;
 
-  const row = rowFor(id);
-  // The fragment is the same for every reader; the row knows whether this one saved it.
-  const rowSave = row?.querySelector<HTMLButtonElement>('button[data-save]');
-  const paneSave = target.querySelector<HTMLButtonElement>('button[data-save]');
-  if (rowSave && paneSave) {
-    for (const name of ['aria-pressed', 'aria-label', 'title']) {
-      const value = rowSave.getAttribute(name);
-      if (value !== null) paneSave.setAttribute(name, value);
-    }
-  }
-  reconcileSaveButtons(target);
-  // The meter reads relative to the list, so the row's own is the honest one to show.
-  const meter = row?.querySelector('.sig');
-  const slot = target.querySelector('[data-preview-signal]');
-  if (meter && slot) {
-    slot.replaceChildren(meter.cloneNode(true));
-    target.querySelector('[data-preview-signal-cell]')?.removeAttribute('hidden');
-  }
+  // The fragment is the same for every reader; the row knows whether this one saved it,
+  // and has the meter that reads relative to this list.
+  adornFragment(target, rowFor(id));
   const status = document.querySelector<HTMLElement>('[data-preview-status]');
   const title = target.querySelector('.pv-title')?.textContent?.trim();
   if (status) status.textContent = title ? `Previewing ${title}` : '';
@@ -141,13 +115,7 @@ function showFailure(id: string): void {
   const target = body();
   if (!target) return;
   if (emptyState === null) emptyState = target.querySelector('[data-preview-empty]');
-  const note = document.createElement('p');
-  note.className = 'pv-failed';
-  const link = document.createElement('a');
-  link.href = `/papers/${id}`;
-  link.textContent = 'Open the full page';
-  note.append('The preview could not be loaded. ', link, '.');
-  target.replaceChildren(note);
+  target.replaceChildren(failureNote(id));
 }
 
 export interface SelectOptions {
@@ -166,7 +134,7 @@ export async function selectPaper(id: string, options: SelectOptions = {}): Prom
   if (options.url) setUrl(id);
   if (options.scroll) rowFor(id)?.scrollIntoView({ block: 'nearest' });
 
-  const held = cache.get(id);
+  const held = heldFragment(id);
   if (held !== undefined) {
     setBusy(false);
     show(id, held);
@@ -176,13 +144,11 @@ export async function selectPaper(id: string, options: SelectOptions = {}): Prom
   inflight = controller;
   setBusy(true);
   try {
-    const response = await fetch(`/partials/paper/${id}`, { signal: controller.signal });
-    const html = await response.text();
+    const html = await fetchFragment(id, controller.signal);
     // A newer selection replaced this one while it was in the air.
     if (controller.signal.aborted || current !== id) return;
-    if (response.ok) remember(id, html);
-    // A 404 still carries a sentence worth showing; anything else is a failure.
-    if (response.ok || response.status === 404) show(id, html);
+    // A paper that is gone still comes with a sentence worth showing; null is a failure.
+    if (html !== null) show(id, html);
     else showFailure(id);
   } catch {
     if (controller.signal.aborted || current !== id) return;
@@ -349,6 +315,7 @@ function onKeydown(event: KeyboardEvent): void {
 export function initPreviewController(): void {
   if (started) return;
   started = true;
+  adoptStyles('preview', previewStyles);
   // Capture, so the press is claimed before the client router's own listener runs.
   document.addEventListener('click', onClick, { capture: true });
   document.addEventListener('keydown', onKeydown);
@@ -367,6 +334,6 @@ export function resetPreviewController(): void {
   current = null;
   emptyState = null;
   opening = false;
-  cache.clear();
+  clearFragments();
   clearTimeout(busyTimer);
 }
