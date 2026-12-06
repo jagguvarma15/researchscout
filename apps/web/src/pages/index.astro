@@ -7,6 +7,7 @@ import EmptyState from '../components/EmptyState.astro';
 import FilterSidebar from '../components/FilterSidebar.svelte';
 import Pager from '../components/Pager.astro';
 import PaperList from '../components/PaperList.astro';
+import SetupCard from '../components/SetupCard.astro';
 import SplitView from '../components/SplitView.astro';
 import ViewSwitch from '../components/ViewSwitch.astro';
 import ViewsMenu from '../components/ViewsMenu.svelte';
@@ -14,10 +15,13 @@ import Telemetry from '../components/Telemetry.svelte';
 import Base from '../layouts/Base.astro';
 import {
   catalogMessage,
+  type FeedParams,
+  fetchInterests,
   fetchPapers,
   fetchSavedFilters,
   fetchSavedIds,
   fetchSavedList,
+  fetchSeenIds,
   fetchViews,
   PAGE_SIZE,
 } from '../lib/api';
@@ -25,8 +29,12 @@ import { readingSummary } from '../lib/format';
 import { renderMathHTML } from '../lib/math';
 import { pageLink } from '../lib/paging';
 import { FEED_DEFAULTS_COOKIE, parseFeedDefaults } from '../lib/prefs';
+import { SETUP_COOKIE, SETUP_COOKIE_MAX_AGE, SETUP_DONE } from '../lib/setup';
 import { subjectLabel, TOPICS, topicLabel } from '../lib/taxonomy';
 import { describeQuery, findView, parseViewId, viewQuery } from '../lib/views';
+import { sinceLabel } from '../lib/visit';
+// The card's own sheet, linked only on a render that shows the card (see the sheet).
+import setupStyles from '../styles/setup.css?url';
 
 const params = Astro.url.searchParams;
 const q = params.get('q') ?? '';
@@ -51,6 +59,15 @@ const subject = params.getAll('subject');
 const topicParam = params.getAll('topic');
 const keyword = params.getAll('keyword');
 const page = Math.max(1, Number(params.get('page') ?? '1') || 1);
+
+// What arrived since the reader was last here. The moment comes from the visit cookie
+// (lib/visit.ts, via the middleware) and is null for a first visit or a signed-out one,
+// in which case ?new=1 asks for nothing and is quietly ignored. Deliberately not one of
+// FILTER_PARAMS: "new" narrows the front page the reader set up, defaults included.
+const visit = Astro.locals.visit;
+const sinceIso = visit.since === null ? null : new Date(visit.since).toISOString();
+const onlyNew = params.get('new') === '1' && sinceIso !== null;
+const sinceText = visit.since === null ? '' : sinceLabel(visit.since, Date.now(), visit.zone);
 
 // The feed is a radar, so it opens on the last week. A default rather than a cap: an explicit
 // ?days= or ?year= wins, the filters can widen it, and every link ever shared still resolves.
@@ -142,6 +159,7 @@ if (minCitations) {
   });
 }
 if (revised) chips.push({ label: 'Revised', href: withoutParams([['revised']]) });
+if (onlyNew) chips.push({ label: `New since ${sinceText}`, href: withoutParams([['new']]) });
 if (sort && sort !== 'newest') {
   chips.push({
     label: sort === 'citations' ? 'Most cited' : 'Most active',
@@ -173,33 +191,46 @@ const viewedQuery = viewQuery(
 );
 const signedIn = Astro.locals.user !== null;
 
+// The first-run card is for an account with nothing to go on: no interests and no saved
+// papers. Interests cost a read, so it is asked only until the answer is known for this
+// browser - the cookie records "set up, or chose not to" - or when a link asks for the
+// card outright (For You's "0 interests" line does).
+const setupAsked = params.get('setup') === '1';
+const setupUnknown = Astro.cookies.get(SETUP_COOKIE)?.value !== SETUP_DONE;
+
 // Together rather than one after the other. These were three serial round trips before the
 // first byte of the page, which is two full API latencies spent waiting for answers that do
 // not depend on each other. Dismissals are the third: the feed endpoint applies them itself
 // now, so the page neither fetches nor reasons about them.
 const token = Astro.locals.accessToken;
-const [result, savedIdResult, previewResult, savedFilters, viewsResult] = await Promise.all([
+const listing: FeedParams = {
+  q,
+  days,
+  year,
+  month,
+  author,
+  venue,
+  minCitations,
+  revised,
+  sort,
+  category,
+  subject,
+  topic,
+  keyword,
+};
+const [
+  result,
+  savedIdResult,
+  previewResult,
+  savedFilters,
+  viewsResult,
+  seenResult,
+  newResult,
+  interests,
+] = await Promise.all([
   // With the reader's token: the API leaves their dismissed papers out of the feed, and it
   // can only do that when it knows who is asking.
-  fetchPapers(
-    {
-      q,
-      days,
-      year,
-      month,
-      author,
-      venue,
-      minCitations,
-      revised,
-      sort,
-      category,
-      subject,
-      topic,
-      keyword,
-      page,
-    },
-    token,
-  ),
+  fetchPapers({ ...listing, page, arrivedSince: onlyNew ? sinceIso : undefined }, token),
   // The id set lights the save buttons; the preview strip needs five rows. Together they
   // replace a read of the entire library, abstracts and all, on every feed render.
   fetchSavedIds(token),
@@ -210,6 +241,14 @@ const [result, savedIdResult, previewResult, savedFilters, viewsResult] = await 
   Astro.url.search ? Promise.resolve(null) : fetchSavedFilters(token),
   // The saved views menu opens without a request of its own because the list rides here.
   signedIn ? fetchViews(token) : Promise.resolve(null),
+  // Where the reader has been, to mark the rows they already opened.
+  signedIn ? fetchSeenIds(token) : Promise.resolve(null),
+  // How many of this same list arrived since the last visit: one row is asked for, the
+  // total is what is wanted. Not needed when the list itself is already narrowed to them.
+  sinceIso !== null && !onlyNew
+    ? fetchPapers({ ...listing, arrivedSince: sinceIso, limit: 1 }, token)
+    : Promise.resolve(null),
+  signedIn && (setupAsked || setupUnknown) ? fetchInterests(token) : Promise.resolve(null),
 ]);
 // No menu when the read failed: an account's views are not something to guess at, and a
 // menu that could only save into the void is worse than none.
@@ -228,6 +267,37 @@ const total = result.ok ? result.data.total : null;
 // An API older than the ids route answers 404 there; the preview rows still light their own.
 const savedIds = new Set(savedIdResult.ok ? savedIdResult.data : savedPapers.map((p) => p.id));
 
+// Signed in, every row is either marked as opened or ready to be the moment it is; a
+// failed read marks none. Signed out there is no trail to show and no marks are rendered.
+const openedIds = signedIn ? new Set(seenResult?.ok ? seenResult.data : []) : undefined;
+
+// An API from before arrivals were reported ignores arrived_since and would answer with
+// the whole list as "new". The field on a listed paper is how this page knows the answer
+// means what it asked.
+const reportsArrivals = items?.[0] !== undefined && 'arrived_at' in items[0];
+const newCount = reportsArrivals && newResult?.ok ? (newResult.data.total ?? 0) : 0;
+function newHref(): string {
+  const next = new URLSearchParams(Astro.url.searchParams);
+  next.set('new', '1');
+  next.delete('page');
+  return `/?${next}`;
+}
+
+const savedCount = previewResult.ok
+  ? Object.values(previewResult.data.counts ?? {}).reduce((sum, count) => sum + count, 0)
+  : null;
+const showSetup =
+  interests !== null && interests.length === 0 && (setupAsked || savedCount === 0);
+// An account that already has interests or a reading list is past first run: stop asking
+// on this browser. Unknowns (a failed read) leave the question open for the next render.
+if (setupUnknown && interests !== null && savedCount !== null && !showSetup) {
+  Astro.cookies.set(SETUP_COOKIE, SETUP_DONE, {
+    path: '/',
+    maxAge: SETUP_COOKIE_MAX_AGE,
+    sameSite: 'lax',
+  });
+}
+
 // Feed position per paper id for impression telemetry (stable across the day groups).
 const rankOf = new Map((items ?? []).map((paper, index) => [paper.id, index]));
 
@@ -242,6 +312,8 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
 ---
 
 <Base>
+  {showSetup && <link slot="head" rel="stylesheet" href={setupStyles} />}
+  {showSetup && <SetupCard />}
   <div class="toolbar">
     <button class="btn btn-ghost" type="button" data-open-filters aria-haspopup="dialog">
       <Icon name="lucide:sliders-horizontal" aria-hidden="true" />
@@ -343,6 +415,14 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
         </span>
       )
     }
+    {
+      newCount > 0 && (
+        <a class="pill new-since" href={newHref()}>
+          <span class="new-dot" aria-hidden="true" />
+          {newCount} new since {sinceText}
+        </a>
+      )
+    }
     <ViewSwitch />
   </div>
 
@@ -368,7 +448,15 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
   {
     items !== null && items.length > 0 && (
       <SplitView>
-        <PaperList papers={items} savedIds={savedIds} rankOf={rankOf} dismissible={true} views />
+        <PaperList
+          papers={items}
+          savedIds={savedIds}
+          rankOf={rankOf}
+          dismissible={true}
+          views
+          openedIds={openedIds}
+          newSince={reportsArrivals ? visit.since : null}
+        />
         {!q && pageCount > 1 && (
           <Pager
             page={page}
@@ -471,8 +559,9 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
      rule under it is the list's top edge. */
   .list-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 0.25rem 0.75rem;
+    gap: 0.5rem 0.75rem;
     padding-bottom: var(--space-3);
     border-bottom: 1px solid var(--line);
     margin-bottom: var(--space-4);
@@ -480,6 +569,7 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
   .list-title {
     margin: 0;
     min-width: 0;
+    white-space: nowrap;
     font-size: var(--text-lg);
     font-weight: var(--weight-semibold);
     letter-spacing: var(--track-tight);
@@ -491,6 +581,24 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
   }
   .list-head :global(.view-switch) {
     margin-left: auto;
+  }
+  /* What arrived since the last visit, and the way to just those. The same dot the rows
+     carry, so the count and the marks read as one thing. */
+  .new-since {
+    gap: 0.4rem;
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    font-weight: var(--weight-medium);
+    text-decoration: none;
+  }
+  .new-since:hover {
+    text-decoration: underline;
+  }
+  .new-dot {
+    width: 0.45rem;
+    height: 0.45rem;
+    border-radius: var(--radius-full);
+    background: var(--accent);
   }
   /* Above the chips because it is an offer rather than a state: nothing is filtered yet. */
   .resume {
@@ -605,6 +713,12 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
     }
     .chip {
       padding: 0.4rem 0.8rem;
+    }
+    /* The name, the count and the switch keep the first line; what is new takes its own
+       under them, with room for a thumb. */
+    .new-since {
+      order: 1;
+      padding: 0.35rem 0.8rem;
     }
     .kind-quick .kt {
       padding: 0.5rem 0.9rem;
