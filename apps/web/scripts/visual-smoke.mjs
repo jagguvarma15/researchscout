@@ -144,10 +144,11 @@ async function shoot(browser, name, viewport) {
   await page.waitForTimeout(1200);
   await page.screenshot({ path: `${OUT}/${name}-home.png`, fullPage: false });
 
-  // The hamburger only exists below the rail tier; at desktop width the rail is the
-  // always-visible column already in the home shot.
+  // The drawer only exists below the rail tier; at desktop width the rail is the
+  // always-visible column already in the home shot. Two controls open it and one shows at
+  // a time: the header's menu button on a tablet, More in the bottom bar on a phone.
   if (viewport.width < 1024) {
-    await page.click('[data-open-rail]');
+    await page.click('[data-open-rail]:visible');
     await page.waitForTimeout(700); // past the 250ms slide plus a paint or two
     await page.screenshot({ path: `${OUT}/${name}-drawer.png` });
     await page.keyboard.press('Escape');
@@ -666,6 +667,60 @@ async function shootAwareness(browser) {
   }
 }
 
+// The phone's own pieces: the paper sheet a title press raises, in both themes and on the
+// reading list where it also carries the paper's status, and the bar in dark. The feed,
+// For You and reading-list shots elsewhere in this file show the bar and the short rows at
+// rest. The phone's code is fetched after load, so each shot waits for it before pressing
+// anything.
+async function shootPhone(browser) {
+  const shots = [
+    ['phone-sheet', '/', null, true],
+    ['phone-sheet-dark', '/', 'dark', true],
+    ['phone-sheet-saved', '/saved', null, true],
+    ['phone-search-sheet', '/search?q=attention', null, true],
+    ['phone-home-dark', '/', 'dark', false],
+    ['phone-foryou-dark', '/for-you', 'dark', false],
+  ];
+  for (const [name, path, theme, raised] of shots) {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    await context.addCookies([
+      { name: 'rs-setup', value: 'done', domain: '127.0.0.1', path: '/' },
+    ]);
+    if (theme) {
+      await context.addInitScript((value) => localStorage.setItem('rs-theme', value), theme);
+    }
+    // A press on a title is logged as an open; the shots leave no trace on the account.
+    await context.addInitScript(() => {
+      navigator.sendBeacon = () => false;
+    });
+    await context.route('**/api/events', (route) => route.fulfill({ status: 204, body: '' }));
+    const page = await context.newPage();
+    await page.goto(`${BASE}${path}`, { waitUntil: 'load' });
+    await page
+      .waitForFunction(
+        () => performance.getEntriesByType('resource').some((entry) => entry.name.includes('phone-controller')),
+        null,
+        { timeout: 8000 },
+      )
+      .catch(() => {});
+    await page.waitForTimeout(600);
+    if (raised) {
+      const title = page.locator('ul[data-views] li.row a.title').nth(1);
+      if ((await title.count()) === 0) {
+        console.log(`skipped ${name}: no rows on ${path}`);
+        await context.close();
+        continue;
+      }
+      await title.click();
+      await page.waitForSelector('[data-sheet-body] [data-preview-of]', { timeout: 8000 });
+      await page.waitForTimeout(600); // past the slide up
+    }
+    await page.screenshot({ path: `${OUT}/${name}.png`, fullPage: false });
+    await context.close();
+    console.log(`captured ${name}`);
+  }
+}
+
 mkdirSync(OUT, { recursive: true });
 const server = startServer();
 try {
@@ -681,6 +736,7 @@ try {
   await shootSurfaces(browser, await discoverDetails());
   await shootSavedPaper(browser);
   await shootAwareness(browser);
+  await shootPhone(browser);
   await shootViews(browser);
   await shootLibrary(browser);
   await browser.close();
