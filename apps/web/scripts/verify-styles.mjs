@@ -59,6 +59,36 @@ if (!css.includes('.setup .setup-foot')) {
   process.exit(1);
 }
 
+// The opposite failure: styles meant to load with their code turning up on every page.
+// The preview pane's and the phone sheet's rules are imported as text by the modules that
+// need them (lib/lazy-styles.ts). Imported the plain way they still work, which is what
+// hides it - the build writes them into each page's HTML instead, for every reader, and
+// neither this build's exit code nor the performance budget's linked-sheet count notices.
+const LAZY = [
+  ['styles/preview.css', '.pv-abstract{'],
+  ['styles/sheet.css', '.sheet-handle{'],
+];
+const serverDir = fileURLToPath(new URL('../dist/server/', import.meta.url));
+const rendered = [];
+const walk = (path) => {
+  for (const entry of readdirSync(path, { withFileTypes: true })) {
+    if (entry.isDirectory()) walk(join(path, entry.name));
+    else if (entry.name.endsWith('.mjs')) rendered.push(readFileSync(join(path, entry.name), 'utf8'));
+  }
+};
+walk(serverDir);
+const leaked = LAZY.filter(
+  ([, rule]) => css.includes(rule) || rendered.some((source) => source.includes(rule)),
+);
+if (leaked.length > 0) {
+  console.error(
+    'verify-styles: styles meant to load on demand are in the page CSS: ' +
+      leaked.map(([file]) => file).join(', ') +
+      '. Import them with ?inline and hand them to adoptStyles.',
+  );
+  process.exit(1);
+}
+
 const missing = SENTINELS.filter(([, selector]) => !css.includes(selector));
 if (missing.length > 0) {
   console.error(
