@@ -402,7 +402,9 @@ Everything else is derived from it:
 
 `src/lib/releases.ts` is the comparison and storage half and deliberately does not import
 the list: the rail and the footer ship on every page and take the version as a prop, so
-the changelog's text is only in the changelog page's bundle.
+the changelog's text is only in the changelog page's bundle. The build stamp and the
+API-behind-the-site message are in `src/lib/release-skew.ts`, apart from it, because the
+rail's code loads with the page and the footer's does not.
 
 ## Filters, math, and the reader
 
