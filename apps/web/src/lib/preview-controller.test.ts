@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { flushEvents } from './events';
 import { PREVIEW_SHOWN, ROWS_CHANGED } from './list-events';
 import {
   clearPreview,
@@ -506,5 +507,53 @@ describe('a list with nothing in it', () => {
     await arrive(empty);
     expect(body().querySelector('[data-preview-skeleton]')).toBeNull();
     expect(body().querySelector('[data-preview-empty]')).not.toBeNull();
+  });
+});
+
+describe('reading in the pane counts as opening', () => {
+  // A page that tracks opens renders the hidden mark in every row; one that does not
+  // (signed out) has none, and nothing is marked or recorded there.
+  const tracked = (id: string, rank: number) =>
+    row(id).replace(
+      '<li class="row"',
+      `<li class="row" data-rank="${rank}"`,
+    ).replace('<p class="tags">', '<p class="meta"><span class="seen">Opened</span></p><p class="tags">');
+  const beacons = () =>
+    (navigator.sendBeacon as unknown as ReturnType<typeof vi.fn>).mock.calls.length;
+
+  beforeEach(() => {
+    vi.stubGlobal('navigator', { ...navigator, sendBeacon: vi.fn().mockReturnValue(true) });
+  });
+
+  it('marks the row a keyboard move lands on and records it once', async () => {
+    await arrive(page(IDS.map((id, index) => tracked(id, index))));
+    const second = document.querySelectorAll('li')[1] as HTMLElement;
+    // Arriving opens the first row on its own; nobody chose it.
+    expect(document.querySelector('li.opened')).toBeNull();
+
+    key(document.body, 'j');
+    await settle();
+    expect(second.classList.contains('opened')).toBe(true);
+    key(document.body, 'k');
+    key(document.body, 'j');
+    await settle();
+    flushEvents();
+    expect(beacons()).toBe(1);
+    const sent = (navigator.sendBeacon as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    const body = JSON.parse(await (sent[1] as Blob).text()) as { events: unknown[] };
+    // Down to the second, back up to the first, down again: two papers, one event each.
+    expect(body.events).toEqual([
+      { event: 'click', paper_id: IDS[1], rank: 1, surface: 'preview' },
+      { event: 'click', paper_id: IDS[0], rank: 0, surface: 'preview' },
+    ]);
+  });
+
+  it('marks and records nothing on a page that does not track opens', async () => {
+    await arrive();
+    key(document.body, 'j');
+    await settle();
+    flushEvents();
+    expect(document.querySelector('li.opened')).toBeNull();
+    expect(beacons()).toBe(0);
   });
 });
