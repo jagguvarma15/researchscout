@@ -17,6 +17,7 @@
 
   import { flushEvents, logEvent } from '../lib/events';
   import { prefersReducedMotion } from '../lib/motion';
+  import { markOpened } from '../lib/opened';
 
   let {
     surface,
@@ -158,6 +159,9 @@
     }
     const link = (event.target as Element).closest('a');
     if (link) {
+      // The title and the Read link are the two ways into a paper; a keyword chip or a
+      // status link in the same row goes somewhere else and opens nothing.
+      if (link.matches('.title, .quick')) markOpened(card);
       logEvent({
         event: link.closest('.quick') ? 'open_pdf' : 'click',
         paper_id: card.dataset.paperId,
