@@ -60,3 +60,17 @@ def test_events_reject_unknown_kind() -> None:
 
 def test_events_reject_empty_batch() -> None:
     assert _client().post("/v1/events", json={"events": []}).status_code == 422
+
+
+def test_seen_ids_are_the_callers_own(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[str] = []
+
+    def fake_opened(session: object, user_sub: str) -> list[str]:
+        asked.append(user_sub)
+        return ["arxiv:2401.00002", "arxiv:2401.00001"]
+
+    monkeypatch.setattr(events_router, "opened_paper_ids", fake_opened)
+    response = _client().get("/v1/me/seen/ids")
+    assert response.status_code == 200
+    assert response.json() == {"ids": ["arxiv:2401.00002", "arxiv:2401.00001"]}
+    assert asked == ["tester"]
