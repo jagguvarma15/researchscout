@@ -13,6 +13,15 @@ import { cachePolicy, PRIVATE_CACHE, rendersShell } from './lib/cache-policy';
 import { type GateDecision, gateDecision, gateEnabled } from './lib/gate';
 import { captureError } from './lib/sentry-server';
 import { serverTimingHeader, withServerTiming } from './lib/server-timing';
+import {
+  advanceVisit,
+  parseVisit,
+  parseZone,
+  serializeVisit,
+  VISIT_COOKIE,
+  VISIT_COOKIE_OPTIONS,
+  ZONE_COOKIE,
+} from './lib/visit';
 
 interface Rendered {
   response: Response;
@@ -95,6 +104,33 @@ function relaxInlineStyles(policy: string): string {
     .join('; ');
 }
 
+// When this reader was last here, for the pages that mark what arrived since (the rule is
+// lib/visit.ts). Only for a signed-in reader rendering a page: a signed-out page can be
+// held by the edge for everyone and must not carry anyone's cookie, and the proxy, the
+// fragments and the auth endpoints are not visits.
+function trackVisit(context: {
+  locals: App.Locals;
+  url: URL;
+  request: Request;
+  cookies: import('astro').AstroCookies;
+}): void {
+  context.locals.visit = { since: null, zone: null };
+  if (context.locals.user === null) return;
+  if (!rendersShell(context.url.pathname, context.request.method)) return;
+  const now = Date.now();
+  const step = advanceVisit(parseVisit(context.cookies.get(VISIT_COOKIE)?.value, now), now);
+  if (step.changed) {
+    context.cookies.set(VISIT_COOKIE, serializeVisit(step.visit), {
+      ...VISIT_COOKIE_OPTIONS,
+      secure: context.url.protocol === 'https:',
+    });
+  }
+  context.locals.visit = {
+    since: step.visit.prev,
+    zone: parseZone(context.cookies.get(ZONE_COOKIE)?.value),
+  };
+}
+
 // The response for a request the gate refuses, or null for 'allow'. Both refusals
 // pre-set no-store BEFORE harden(): its has-cache-control check is the escape hatch,
 // and without it a signed-out redirect would sit in the edge cache for five minutes,
@@ -152,6 +188,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
     context.locals.accessToken = null;
     // gateEnabled() requires authEnabled(), so the gate is off by definition here.
     context.locals.approved = true;
+    trackVisit(context);
     const local = await rendered(context, next);
     return harden(local.response, context, true, local.timing);
   }
@@ -192,6 +229,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
     );
     if (refusal) return harden(refusal, context, session !== null);
   }
+  trackVisit(context);
   const page = await rendered(context, next);
   return harden(page.response, context, session !== null, page.timing);
 });
