@@ -119,6 +119,9 @@ const webSha = process.env.VERCEL_GIT_COMMIT_SHA ?? null;
         and the theme stay put instead of flashing white between every click. The reader
         needs no opt-out: it tears itself down in onDestroy when a swap removes it. */}
     <ClientRouter />
+    {/* A stylesheet a page needs only some of the time (the first-run card's). Linked here,
+        in the head, so the router waits for it before it swaps a page in. */}
+    <slot name="head" />
     <script>
       // Bundled, not inline: neither needs a pre-paint guarantee, so both stay out of
       // the hashed inline script. Module scripts run once per full load; the document
@@ -128,7 +131,11 @@ const webSha = process.env.VERCEL_GIT_COMMIT_SHA ?? null;
       import { initPrefsSync } from '../lib/prefs-sync';
       import { initSaveController } from '../lib/save-controller';
       import { initErrorReporting } from '../lib/sentry-client';
+      import { rememberZone } from '../lib/visit';
 
+      // Only for a signed-in reader, the one case where anything is named in their zone
+      // ("new since Tuesday"); the owner stamp is how a script knows.
+      if (document.documentElement.dataset.owner) rememberZone();
       initNavDirection();
       initSaveController();
       initLayoutController();
