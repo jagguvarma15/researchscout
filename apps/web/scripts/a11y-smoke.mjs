@@ -80,7 +80,15 @@ async function waitForServer() {
   throw new Error('the built server did not start; did you run pnpm build?');
 }
 
-async function auditPage(browser, viewportName, viewport, path, layout = null, prepare = null) {
+async function auditPage(
+  browser,
+  viewportName,
+  viewport,
+  path,
+  layout = null,
+  prepare = null,
+  before = null,
+) {
   // bypassCSP because the site ships a hashed script-src that (correctly) refuses the
   // injected axe source; the audit reads the DOM, so the policy changes nothing it sees.
   const context = await browser.newContext({ viewport, bypassCSP: true });
@@ -95,6 +103,8 @@ async function auditPage(browser, viewportName, viewport, path, layout = null, p
   }
   const page = await context.newPage();
   try {
+    // Cookies or the like that have to be in place before the server renders the page.
+    if (before) await before(page);
     await page.goto(`${BASE}${path}`, { waitUntil: 'load' });
     // Let the islands hydrate; axe reads the settled tree.
     await page.waitForTimeout(800);
@@ -321,6 +331,56 @@ async function auditSavedPaper(browser) {
   }
 }
 
+// What the feed knows about the reader, each in the tree only for the right browser: the
+// "new since" count and the dots need a visit cookie from before the newest arrivals, and
+// the first-run card is asked for by name and audited with a field pressed and a topic
+// added, so the chosen states and the chip's remove button are covered too. Nothing is
+// saved. With the API down there are no arrival times and the audits are skipped.
+async function auditAwareness(browser) {
+  let since = null;
+  try {
+    const response = await fetch(`${BASE}/api/papers?limit=20&days=7`);
+    const arrivals = ((await response.json()).items ?? [])
+      .map((item) => Date.parse(item.arrived_at))
+      .filter(Number.isFinite)
+      .sort((a, b) => a - b);
+    if (arrivals.length > 0) since = arrivals[Math.floor(arrivals.length / 2)] - 1000;
+  } catch {
+    // API down
+  }
+  if (since === null) {
+    console.log('note: no arrival times - the returning-reader audits are skipped');
+    return;
+  }
+  const cookies = [
+    ['rs-visit', JSON.stringify({ last: since })],
+    ['rs-tz', 'America/New_York'],
+  ].map(([name, value]) => ({
+    name,
+    value: encodeURIComponent(value),
+    domain: '127.0.0.1',
+    path: '/',
+  }));
+  const returning = (page) => page.context().addCookies(cookies);
+  const choose = async (page) => {
+    const card = page.locator('[data-setup]');
+    if ((await card.count()) === 0) throw new Error('no set-up card on the page');
+    await card.locator('[data-setup-field]').nth(0).click();
+    await card.locator('#setup-topic').fill('agent evaluation');
+    await card.locator('#setup-topic').press('Enter');
+    await page.waitForTimeout(200);
+  };
+  const table = LAYOUTS.find((layout) => layout.prefs.view === 'table' && layout.prefs.split === 'off');
+  for (const { name, viewport } of WIDTHS) {
+    await auditPage(browser, `${name}, returning reader`, viewport, '/', null, null, returning);
+    await auditPage(browser, `${name}, returning reader`, viewport, '/?new=1', null, null, returning);
+    await auditPage(browser, `${name}, returning reader`, viewport, '/for-you', null, null, returning);
+    await auditPage(browser, `${name}, set-up chosen`, viewport, '/?setup=1', null, choose);
+  }
+  const desktop = WIDTHS.find((width) => width.name === 'desktop').viewport;
+  await auditPage(browser, 'desktop, returning reader', desktop, '/', table, null, returning);
+}
+
 let browser;
 try {
   await waitForServer();
@@ -347,6 +407,7 @@ try {
   await auditViewsMenu(browser);
   await auditLibrary(browser);
   await auditSavedPaper(browser);
+  await auditAwareness(browser);
 } finally {
   await browser?.close();
   server.kill();
