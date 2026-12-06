@@ -20,5 +20,9 @@ declare namespace App {
     // page renders so the layout does not wait a second network latency for it. Resolves
     // null when nobody is signed in or the read fails; never rejects.
     account: Promise<import('./lib/api').Account | null>;
+    // When this reader's previous visit ended (epoch milliseconds), or null when there was
+    // none or nobody is signed in, and their time zone when the browser has told us. What
+    // "new since Tuesday" is measured against and named in; see lib/visit.ts.
+    visit: { since: number | null; zone: string | null };
   }
 }
