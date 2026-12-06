@@ -563,6 +563,109 @@ async function shootViews(browser) {
   }
 }
 
+// What the feed knows about the reader: the count of papers that arrived since their last
+// visit, the dot on each of those rows, the Opened mark on rows they have been into, and
+// the first-run card. The first three hang off a cookie the middleware keeps, so each shot
+// is of a browser that was last here just before the middle arrival on the first page -
+// about half the rows are new. Opened rows are whatever the account has opened in the
+// last month; none in an account that has opened nothing. With the API down there is
+// nothing to compare against and the shots are skipped by name.
+async function shootAwareness(browser) {
+  let since = null;
+  try {
+    const response = await fetch(`${BASE}/api/papers?limit=20&days=7`);
+    const arrivals = ((await response.json()).items ?? [])
+      .map((item) => Date.parse(item.arrived_at))
+      .filter(Number.isFinite)
+      .sort((a, b) => a - b);
+    if (arrivals.length > 0) since = arrivals[Math.floor(arrivals.length / 2)] - 1000;
+  } catch {
+    // API down
+  }
+  const cookie = (name, value) => ({
+    name,
+    value: encodeURIComponent(value),
+    domain: '127.0.0.1',
+    path: '/',
+  });
+  const NO_PANE = { split: 'off' };
+  const returning = [
+    ['desktop-feed-new', '/', { width: 1440, height: 900 }, {}, null],
+    ['desktop-feed-new-dark', '/', { width: 1440, height: 900 }, {}, 'dark'],
+    ['desktop-feed-new-list', '/', { width: 1280, height: 900 }, NO_PANE, null],
+    ['desktop-feed-new-table', '/', { width: 1280, height: 900 }, { view: 'table', ...NO_PANE }, null],
+    ['desktop-feed-new-cards', '/', { width: 1280, height: 900 }, { view: 'cards', ...NO_PANE }, null],
+    // The filtered list the count links to, with its chip.
+    ['desktop-feed-new-only', '/?new=1', { width: 1280, height: 900 }, NO_PANE, null],
+    // The treatment switched off: the same rows with no quieter titles and no marks.
+    ['desktop-feed-opened-off', '/', { width: 1280, height: 900 }, { opened: 'off', ...NO_PANE }, null],
+    ['desktop-foryou-new', '/for-you', { width: 1440, height: 900 }, {}, null],
+    ['phone-feed-new', '/', { width: 390, height: 844 }, {}, null],
+    ['phone-feed-new-dark', '/', { width: 390, height: 844 }, {}, 'dark'],
+  ];
+  for (const [name, path, viewport, prefs, theme] of returning) {
+    if (since === null) {
+      console.log(`skipped ${name}: no arrival times (API down or older)`);
+      continue;
+    }
+    const context = await browser.newContext({ viewport });
+    await context.addCookies([
+      cookie('rs-visit', JSON.stringify({ last: since })),
+      cookie('rs-tz', 'America/New_York'),
+      cookie('rs-setup', 'done'),
+    ]);
+    // No `at` stamp, so nothing here is synced to the local account (see shootLayouts).
+    await context.addInitScript(
+      ([stored, mode]) => {
+        localStorage.setItem('rs-prefs', JSON.stringify({ v: 2, ...stored }));
+        if (mode) localStorage.setItem('rs-theme', mode);
+      },
+      [prefs, theme],
+    );
+    const page = await context.newPage();
+    await page.goto(`${BASE}${path}`, { waitUntil: 'load' });
+    await page.waitForTimeout(900);
+    await page.screenshot({ path: `${OUT}/${name}.png`, fullPage: false });
+    await context.close();
+    console.log(`captured ${name}`);
+  }
+
+  // The first-run card, asked for by name so it shows whatever the account holds: at rest,
+  // and with two fields, a typed topic and a layout chosen. Nothing is saved.
+  const setup = [
+    ['desktop-setup', { width: 1280, height: 900 }, null, false],
+    ['desktop-setup-chosen', { width: 1280, height: 900 }, null, true],
+    ['desktop-setup-chosen-dark', { width: 1280, height: 900 }, 'dark', true],
+    ['phone-setup', { width: 390, height: 844 }, null, false],
+    ['phone-setup-chosen', { width: 390, height: 844 }, null, true],
+  ];
+  for (const [name, viewport, theme, chosen] of setup) {
+    const context = await browser.newContext({ viewport });
+    if (theme) {
+      await context.addInitScript((value) => localStorage.setItem('rs-theme', value), theme);
+    }
+    const page = await context.newPage();
+    await page.goto(`${BASE}/?setup=1`, { waitUntil: 'load' });
+    await page.waitForTimeout(700);
+    const card = page.locator('[data-setup]');
+    if ((await card.count()) === 0) {
+      console.log(`skipped ${name}: no set-up card (signed out or API down)`);
+      await context.close();
+      continue;
+    }
+    if (chosen) {
+      await card.locator('[data-setup-field]').nth(0).click();
+      await card.locator('[data-setup-field]').nth(3).click();
+      await card.locator('#setup-topic').fill('agent evaluation');
+      await card.locator('#setup-topic').press('Enter');
+      await page.waitForTimeout(300);
+    }
+    await page.screenshot({ path: `${OUT}/${name}.png`, fullPage: false });
+    await context.close();
+    console.log(`captured ${name}`);
+  }
+}
+
 mkdirSync(OUT, { recursive: true });
 const server = startServer();
 try {
@@ -577,6 +680,7 @@ try {
   await shootLayouts(browser);
   await shootSurfaces(browser, await discoverDetails());
   await shootSavedPaper(browser);
+  await shootAwareness(browser);
   await shootViews(browser);
   await shootLibrary(browser);
   await browser.close();
