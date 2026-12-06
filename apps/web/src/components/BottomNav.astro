@@ -1,0 +1,110 @@
+---
+// The phone's navigation: five places within reach of a thumb, fixed to the bottom edge at
+// 40rem and narrower and absent everywhere else. Feed, For you and the reading list are
+// plain links; Scout opens the search field's panel (lib/phone-controller.ts focuses the
+// field, which is what opens it); More opens the drawer that holds everything else, through
+// the same [data-open-rail] the header's menu button uses at tablet widths.
+//
+// Plain markup, no island: the bar is the first thing a phone reader reaches for, and it
+// should not wait on a framework to be a set of links.
+import { Icon } from 'astro-icon/components';
+
+import ScoutMascot from './ScoutMascot.svelte';
+
+interface Props {
+  /* The path being rendered, to mark where the reader is. */
+  current: string;
+}
+
+const { current } = Astro.props;
+
+const at = (href: string): 'page' | undefined =>
+  (href === '/' ? current === '/' : current === href || current.startsWith(`${href}/`))
+    ? 'page'
+    : undefined;
+---
+
+<nav class="bottom-nav" aria-label="Main" transition:name="bottom-nav" transition:animate="none">
+  <a href="/" aria-current={at('/')}>
+    <Icon name="lucide:house" aria-hidden="true" />
+    <span>Feed</span>
+  </a>
+  {/* Private, no-store pages: a prefetch would compute them for the browser to discard. */}
+  <a href="/for-you" aria-current={at('/for-you')} data-astro-prefetch="false">
+    <Icon name="lucide:sparkles" aria-hidden="true" />
+    <span>For you</span>
+  </a>
+  <button type="button" data-open-scout>
+    <ScoutMascot size={22} />
+    <span>Scout</span>
+  </button>
+  <a href="/saved" aria-current={at('/saved')} data-astro-prefetch="false">
+    <Icon name="lucide:bookmark" aria-hidden="true" />
+    <span>Reading list</span>
+  </a>
+  <button type="button" data-open-rail aria-haspopup="dialog">
+    <Icon name="lucide:ellipsis" aria-hidden="true" />
+    <span>More</span>
+  </button>
+</nav>
+
+<style>
+  .bottom-nav {
+    display: none;
+  }
+  @media (max-width: 40rem) {
+    .bottom-nav {
+      position: fixed;
+      inset: auto 0 0;
+      z-index: var(--z-header);
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      /* The home indicator's strip belongs to the bar, so nothing shows through under it. */
+      padding-bottom: env(safe-area-inset-bottom);
+      border-top: 1px solid var(--line);
+      background: var(--bg);
+    }
+    a,
+    button {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.2rem;
+      min-width: 0;
+      /* With the safe area below it, this is --bottom-bar (styles/global.css). */
+      height: 3.5rem;
+      padding: 0 0.15rem;
+      border: 0;
+      background: none;
+      color: var(--muted);
+      font: inherit;
+      font-size: 0.68rem;
+      font-weight: var(--weight-medium);
+      text-decoration: none;
+    }
+    span {
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    a :global(svg),
+    button :global(svg) {
+      width: 1.375rem;
+      height: 1.375rem;
+      flex: none;
+    }
+    /* Where the reader is: the accent ink, a heavier label and a bar along the top edge,
+       so the place is not marked by colour alone. */
+    a[aria-current='page'] {
+      color: var(--accent-ink);
+      font-weight: var(--weight-semibold);
+      box-shadow: inset 0 2px 0 var(--accent);
+    }
+    a:active,
+    button:active {
+      background: var(--surface-2);
+    }
+  }
+</style>
