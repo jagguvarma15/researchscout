@@ -8,8 +8,9 @@ import SplitView from '../components/SplitView.astro';
 import ViewSwitch from '../components/ViewSwitch.astro';
 import Telemetry from '../components/Telemetry.svelte';
 import Base from '../layouts/Base.astro';
-import { catalogMessage, fetchForYou, fetchSavedIds } from '../lib/api';
+import { catalogMessage, fetchForYou, fetchSavedIds, fetchSeenIds } from '../lib/api';
 import type { Account, ForYouFeed, PaperSummary } from '../lib/api';
+import { arrivedAfter } from '../lib/visit';
 import { defaultWindow, lookbackWindows, parseWindow } from '../lib/windows';
 
 const user = Astro.locals.user;
@@ -24,16 +25,20 @@ const requested = parseWindow(Astro.url.searchParams.get('days'));
 // library), and the account the shell would otherwise fetch serially after this page.
 let result: Awaited<ReturnType<typeof fetchForYou>> | null = null;
 let savedIds = new Set<string>();
+let openedIds = new Set<string>();
 let account: Account | null = null;
 if (user !== null) {
-  const [feed, saved, acct] = await Promise.all([
+  const [feed, saved, seen, acct] = await Promise.all([
     fetchForYou(token, { days: requested ?? defaultWindow(null) }),
     fetchSavedIds(token),
+    // Where the reader has been, so a pick they already opened says so.
+    fetchSeenIds(token),
     // Already in flight: the middleware starts the account read for every page.
     Astro.locals.account,
   ]);
   result = feed;
   savedIds = new Set(saved.ok ? saved.data : []);
+  openedIds = new Set(seen.ok ? seen.data : []);
   account = acct;
 }
 
@@ -46,6 +51,10 @@ const days = feed?.window_days ?? requested ?? defaultWindow(retention);
 
 // Meters read relative within this list; the personalization scores are not on a 0-1 scale.
 const signalMax = Math.max(...items.map((paper) => paper.score ?? 0), 0) || 1;
+
+// Papers that reached the corpus since the reader's last visit carry the same dot as in
+// the feed.
+const newSince = Astro.locals.visit.since;
 
 function windowHref(value: number): string {
   return value === defaultWindow(retention) ? '/for-you' : `/for-you?days=${value}`;
@@ -78,7 +87,7 @@ function windowHref(value: number): string {
             ))}
           </span>
           {profile && (
-            <a class="tuned" href="/profile">
+            <a class="tuned" href={profile.interests === 0 ? '/?setup=1' : '/profile'}>
               Tuned by {profile.interests} interest{profile.interests === 1 ? '' : 's'} ·{' '}
               {profile.saves} saved · {profile.reads} recent read
               {profile.reads === 1 ? '' : 's'}
@@ -116,6 +125,8 @@ function windowHref(value: number): string {
                   rank={index}
                   saved={savedIds.has(paper.id)}
                   dismissible={true}
+                  opened={openedIds.has(paper.id)}
+                  fresh={arrivedAfter(paper.arrived_at, newSince)}
                 >
                   <Fragment slot="extra">
                     {paper.reason && (
