@@ -3,7 +3,7 @@ import EmptyState from '../components/EmptyState.astro';
 import Base from '../layouts/Base.astro';
 import { MIN_API_VERSION, RELEASES } from '../data/releases';
 import { fetchSources, fetchSystemStatus } from '../lib/api';
-import { apiTooOld, skewMessage, versionStamp } from '../lib/releases';
+import { apiTooOld, skewMessage, versionStamp } from '../lib/release-skew';
 
 // The table is served from the live source registry, so this page states what is actually
 // running rather than what was true when the copy was written. The status section reads the
