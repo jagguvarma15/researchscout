@@ -27,6 +27,7 @@ import {
   fetchSavedEntry,
   fetchSavedIds,
   fetchSavedList,
+  fetchSeenIds,
   fetchSystemStatus,
   fetchTopic,
   fetchTopics,
@@ -97,6 +98,45 @@ describe('the widened list readers', () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed')));
     const result = await fetchTopics();
     expect(result).toEqual({ ok: false, failure: { status: null } });
+  });
+
+  it('fetchPapers asks for arrivals since a moment, and for as few rows as a count needs', async () => {
+    const fetchMock = respondWith({ items: [], total: 12 });
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await fetchPapers(
+      { days: '7', arrivedSince: '2026-12-01T10:00:00.000Z', limit: 1 },
+      'token-abc',
+    );
+    const [url] = fetchMock.mock.calls[0] as [string];
+    const asked = new URL(url).searchParams;
+    expect(asked.get('arrived_since')).toBe('2026-12-01T10:00:00.000Z');
+    expect(asked.get('limit')).toBe('1');
+    expect(asked.get('days')).toBe('7');
+    expect(result).toEqual({ ok: true, data: { items: [], total: 12 } });
+  });
+
+  it('fetchPapers leaves arrived_since out unless asked', async () => {
+    const fetchMock = respondWith({ items: [], total: 0 });
+    vi.stubGlobal('fetch', fetchMock);
+    await fetchPapers({ days: '7' }, 'token-abc');
+    const [url] = fetchMock.mock.calls[0] as [string];
+    expect(new URL(url).searchParams.has('arrived_since')).toBe(false);
+    expect(new URL(url).searchParams.get('limit')).toBe('20');
+  });
+
+  it('fetchSeenIds returns the ids the reader opened, with their token', async () => {
+    const fetchMock = respondWith({ ids: ['arxiv:2', 'arxiv:1'] });
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await fetchSeenIds('token-abc');
+    const [url, init] = fetchMock.mock.calls[0] as [string, { headers: Record<string, string> }];
+    expect(url).toContain('/v1/me/seen/ids');
+    expect(init.headers.authorization).toBe('Bearer token-abc');
+    expect(result).toEqual({ ok: true, data: ['arxiv:2', 'arxiv:1'] });
+  });
+
+  it('fetchSeenIds passes a failure through, as an older API would cause', async () => {
+    vi.stubGlobal('fetch', respondWith(null, false, 404));
+    expect(await fetchSeenIds('token-abc')).toEqual({ ok: false, failure: { status: 404 } });
   });
 
   it('fetchPapers keeps the page envelope of items and total', async () => {
