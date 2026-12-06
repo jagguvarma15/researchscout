@@ -30,6 +30,7 @@
     type FeedTopic,
     type FontSize,
     type Motion,
+    type Opened,
     type Prefs,
     type Rail,
     type Split,
@@ -147,6 +148,12 @@
   function setSplit(value: Split | null) {
     withViewTransition(() => {
       prefs = updatePrefs({ split: value });
+    });
+  }
+
+  function setOpened(value: Opened | null) {
+    withViewTransition(() => {
+      prefs = updatePrefs({ opened: value });
     });
   }
 
@@ -308,10 +315,18 @@
               <button class:on={prefs.split === 'off'} aria-pressed={prefs.split === 'off'} style={seg(prefs.split === 'off', 'split')} onclick={() => setSplit('off')}>Off</button>
             </div>
           </div>
+          <div class="pair">
+            <span class="sublabel">Dim opened papers</span>
+            <div class="segmented" role="group" aria-label="Dim opened papers">
+              <button class:on={!prefs.opened} aria-pressed={!prefs.opened} style={seg(!prefs.opened, 'opened')} onclick={() => setOpened(null)}>On</button>
+              <button class:on={prefs.opened === 'off'} aria-pressed={prefs.opened === 'off'} style={seg(prefs.opened === 'off', 'opened')} onclick={() => setOpened('off')}>Off</button>
+            </div>
+          </div>
           <p class="hint">
             The feed view and the preview pane apply to the feed, search, For You and the
             reading list. The table needs a wide window and the preview pane a wider one;
-            on a narrow window both show as the plain list.
+            on a narrow window both show as the plain list. A paper you opened in the last
+            month is marked Opened and its title steps back, in the feed, search and For You.
           </p>
           {#if synced}
             <p class="sync">
