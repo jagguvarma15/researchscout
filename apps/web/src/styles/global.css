@@ -64,6 +64,10 @@
      headings, the wide rail's top, the search panel - offsets by this token, so they all
      follow. The header's inner pins its own 3.75rem base; see Base.astro. */
   --nav-height: calc(3.75rem + env(safe-area-inset-top));
+  /* The room the phone's bottom bar takes (BottomNav.astro, 3.5rem of items plus the home
+     indicator's strip), and zero wherever there is no bar: anything anchored to the bottom
+     edge adds it rather than asking how wide the window is. */
+  --bottom-bar: 0px;
 
   /* Layering. One scale for every surface that competes at the document root, so the
      stacking order reads in one place instead of twenty-one scattered integers: sticky
@@ -83,6 +87,7 @@
   --z-rail-backdrop: 37;
   --z-drawer: 38;
   --z-settings: 39;
+  --z-sheet: 40;
   --z-reader: 50;
   --z-notice: 60;
   --z-nav: 200;
@@ -277,6 +282,15 @@ body {
   font-family: var(--font-sans);
   font-size: var(--text-md);
   line-height: var(--leading-body);
+  /* Zero except on a phone, where the page ends above the bottom bar. */
+  padding-bottom: var(--bottom-bar);
+}
+
+/* A phone has the bottom bar fixed over the page's last 3.5rem; the page ends above it. */
+@media (max-width: 40rem) {
+  :root {
+    --bottom-bar: calc(3.5rem + env(safe-area-inset-bottom));
+  }
 }
 
 a {
