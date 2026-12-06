@@ -8,7 +8,7 @@
   // makes the version line, and when the API is older than this build needs - the minutes
   // after a release when the site has deployed and the backend has not - the line under
   // it says so, instead of leaving new features to fail one by one.
-  import { apiTooOld, skewMessage, versionStamp } from '../lib/releases';
+  import { apiTooOld, skewMessage, versionStamp } from '../lib/release-skew';
 
   let {
     web = '',
