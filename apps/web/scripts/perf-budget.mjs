@@ -35,7 +35,11 @@ const BUDGETS = {
   // Measured 48.6, and 48.9 when a Sentry DSN is built in (the loader, not the SDK): the
   // Svelte runtime, the omnibox, the rail, the theme toggle, the router, and the layout and
   // preference modules. The preview pane's own code is not in this number: it is fetched
-  // only when the pane is on screen.
+  // only when the pane is on screen. The number is not the same everywhere: CI's Node
+  // compresses the same build to a few dozen bytes more than a newer one does, so a local
+  // run that prints 50.0 and passes can fail there. Keep a hundred bytes clear (--verbose
+  // lists the files to add up). It stands at 49.8: what the footer says about a build left
+  // the chunk the rail loads (lib/release-skew.ts) to make that room.
   eagerJs: 50,
   // Measured 22.7 on the feed (layout + math + the feed's own), 10.5 on a page without
   // math. Raised from 22 when the feed gained its cards and table arrangements and the
