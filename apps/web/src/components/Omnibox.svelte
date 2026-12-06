@@ -750,7 +750,11 @@
       left: 0.4rem;
       right: 0.4rem;
       width: auto;
-      max-height: calc(100dvh - var(--nav-height, calc(3.75rem + env(safe-area-inset-top))) - 1rem);
+      /* Down to the bottom bar and no further: the bar is drawn over this panel. */
+      max-height: calc(
+        100dvh - var(--nav-height, calc(3.75rem + env(safe-area-inset-top))) - 1rem -
+          var(--bottom-bar, 0px)
+      );
     }
   }
   @keyframes panel-in {
