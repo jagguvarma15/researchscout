@@ -52,6 +52,12 @@ let savedOverscroll = '';
 // the rubber-band from reaching the page underneath. Deliberately not the fixed-body
 // technique: that settles sticky elements at their in-flow offset, which would slide the
 // header (and the search field in it) off-screen whenever a lock lands mid-page.
+//
+// The body is clipped, not hidden, for the same header. With the root already hidden, a
+// hidden body stops handing its overflow to the viewport and becomes a scroll container
+// of its own - one as tall as the document, so the header stuck to the top of *it* and
+// left the screen with the first lock taken after any scrolling. `clip` forbids the box
+// from scrolling without making it a scroll container, and sticky keeps the viewport.
 export function lockBodyScroll(): () => void {
   if (lockCount === 0) {
     const root = document.documentElement;
@@ -59,7 +65,7 @@ export function lockBodyScroll(): () => void {
     savedBodyOverflow = document.body.style.overflow;
     savedOverscroll = root.style.overscrollBehavior;
     root.style.overflow = 'hidden';
-    document.body.style.overflow = 'hidden';
+    document.body.style.overflow = 'clip';
     root.style.overscrollBehavior = 'none';
   }
   lockCount += 1;
