@@ -9,10 +9,11 @@ from researchscout.store.events import (
     EventInput,
     append_events,
     dismissed_event_paper_ids,
+    opened_paper_ids,
     positive_event_vectors,
     prune_events,
 )
-from researchscout.store.models import EventRow
+from researchscout.store.models import EventRow, UserRow
 from researchscout.store.papers import upsert_paper
 
 pytestmark = pytest.mark.integration
@@ -115,6 +116,46 @@ def test_positive_event_vectors_window_and_other_users(session: Session) -> None
     # Too old for the window, and invisible to another reader either way.
     assert positive_event_vectors(session, "local", "stub", days=30) == []
     assert positive_event_vectors(session, "local", "stub", days=365) != []
+
+
+def test_opened_paper_ids_are_what_the_reader_went_to_most_recent_first(
+    session: Session,
+) -> None:
+    for arxiv in ("2401.00001", "2401.00002", "2401.00003", "2401.00004"):
+        upsert_paper(session, _paper(arxiv))
+    session.add(UserRow(sub="someone-else"))
+    session.flush()
+    now = datetime.now(UTC)
+
+    def at(event: str, arxiv: str, hours_ago: float, user: str = "local") -> EventRow:
+        return EventRow(
+            user_sub=user,
+            event=event,
+            paper_id=f"arxiv:{arxiv}",
+            occurred_at=now - timedelta(hours=hours_ago),
+        )
+
+    session.add_all(
+        [
+            at("click", "2401.00001", 30),
+            # Opened again later: one entry, at its latest time.
+            at("open_pdf", "2401.00001", 1),
+            at("dwell", "2401.00002", 5),
+            # Seen and waved away, never opened.
+            at("impression", "2401.00003", 2),
+            at("dismiss", "2401.00003", 2),
+            # Too long ago to still read as visited.
+            at("click", "2401.00004", 24 * 45),
+            at("click", "2401.00003", 3, user="someone-else"),
+        ]
+    )
+    session.flush()
+
+    assert opened_paper_ids(session, "local") == ["arxiv:2401.00001", "arxiv:2401.00002"]
+    assert opened_paper_ids(session, "local", limit=1) == ["arxiv:2401.00001"]
+    assert opened_paper_ids(session, "local", days=60)[-1] == "arxiv:2401.00004"
+    assert opened_paper_ids(session, "someone-else") == ["arxiv:2401.00003"]
+    assert opened_paper_ids(session, "nobody") == []
 
 
 def test_dismissed_event_paper_ids_distinct(session: Session) -> None:
