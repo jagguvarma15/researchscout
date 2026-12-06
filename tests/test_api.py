@@ -71,6 +71,41 @@ def test_papers_lists_recent(monkeypatch: pytest.MonkeyPatch) -> None:
     assert body["total"] == 1
 
 
+def test_papers_carry_when_they_arrived(monkeypatch: pytest.MonkeyPatch) -> None:
+    arrived = datetime(2024, 1, 3, 5, 30, tzinfo=UTC)
+    paper = _paper().model_copy(update={"arrived_at": arrived})
+    monkeypatch.setattr(papers_router, "list_papers", lambda *a, **k: [paper, _paper()])
+    monkeypatch.setattr(papers_router, "count_papers", lambda *a, **k: 2)
+    items = _client().get("/v1/papers").json()["items"]
+    assert datetime.fromisoformat(items[0]["arrived_at"]) == arrived
+    # Present either way: the web reads the key's presence as "this API reports arrivals".
+    assert items[1]["arrived_at"] is None
+
+
+def test_papers_forward_arrived_since(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[PaperFacets] = []
+
+    def fake_list(session: object, **kwargs: object) -> list:
+        facets = kwargs["facets"]
+        assert isinstance(facets, PaperFacets)
+        seen.append(facets)
+        return []
+
+    monkeypatch.setattr(papers_router, "list_papers", fake_list)
+    monkeypatch.setattr(papers_router, "count_papers", lambda *a, **k: 0)
+    client = _client()
+    assert client.get("/v1/papers").status_code == 200
+    zoned = client.get("/v1/papers", params={"arrived_since": "2024-01-02T10:00:00+02:00"})
+    assert zoned.status_code == 200
+    # No zone on the way in reads as UTC rather than as an error or as local time.
+    bare = client.get("/v1/papers", params={"arrived_since": "2024-01-02T08:00:00"})
+    assert bare.status_code == 200
+    assert seen[0].arrived_since is None
+    assert seen[1].arrived_since == datetime(2024, 1, 2, 8, 0, tzinfo=UTC)
+    assert seen[2].arrived_since == datetime(2024, 1, 2, 8, 0, tzinfo=UTC)
+    assert client.get("/v1/papers", params={"arrived_since": "tuesday"}).status_code == 422
+
+
 def test_papers_query_ranks(monkeypatch: pytest.MonkeyPatch) -> None:
     scored = ScoredPaper(paper=_paper(), score=0.9, distance=0.1)
     seen: dict[str, object] = {}
