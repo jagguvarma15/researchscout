@@ -269,6 +269,56 @@ visit and a browser with no zone; opens rows by press and by keyboard and checks
 logged; switches the treatment off; and drives the card through choosing, saving and
 "Not now". Beacons and the save are answered by the probe and never reach the API.
 
+## The phone: bottom bar, short rows, paper sheet
+
+At 40rem and narrower the site is arranged for one hand. Nothing here has a server half.
+
+- **Bottom bar.** `src/components/BottomNav.astro`, plain markup in the layout and
+  `display: none` above 40rem: Feed, For you and Reading list are links, Scout focuses the
+  search field (which is what opens its panel), and More carries the same `data-open-rail`
+  as the header's menu button, so it opens the drawer with everything else. The header
+  drops its own menu button at this width. `--bottom-bar` (`src/styles/global.css`) is the
+  room the bar takes, home indicator included, and `0px` wherever there is no bar: the
+  body's bottom padding, the reading-list toast and the search panel's height all add it
+  rather than asking how wide the window is.
+- **Short rows.** In a list that opts in to views (`ul[data-views]`: the feed, search,
+  For You, the reading list) a row on a phone is the title, one line of byline and one
+  unwrapped line of chips. The abstract excerpt and the Read link are hidden; the sheet
+  has both. Cards are left alone - a reader who chose them chose the abstracts - and the
+  reading list's chip line still wraps, because it carries the status buttons and tags.
+  The rules are the phone tier of `PaperRow.astro`.
+- **Paper sheet.** `src/lib/paper-sheet.ts`. A title press raises the paper's fragment
+  (`/partials/paper/<id>`, the same one the preview pane shows, fetched and cached by
+  `src/lib/paper-fragment.ts`, which both share) in a dialog over the list, announced with
+  the same `rs:preview-shown` event - so `library-controller.ts` adds the status, tags and
+  note under it on the reading list without knowing which of the two it is in. Open is a
+  fact of the address, `#paper=<id>`, added through the client router's `navigate`: the
+  router treats a move between two fragments of one page as a scroll and not a
+  navigation, which is what makes Back close the sheet without refetching the list, and a
+  return from the paper's full page land on the list with the sheet still up. Closing by
+  hand (the button, a press outside, Escape, a pull on the grip past 96px or a flick)
+  goes back one entry; arriving straight on a sheet address leaves nothing to go back to,
+  so the fragment is dropped from the address instead. Focus and the scroll lock are
+  `src/lib/overlay.ts`.
+- **Loaded only by phones.** The layout's script imports `src/lib/phone-controller.ts`
+  when `(max-width: 40rem)` matches, and again if a window is narrowed into it. It is
+  imported from that script rather than hydrated as an island of its own: as a separate
+  entry it split code it shares with the layout into extra requests for every reader.
+- **Styles that load with their code.** `src/lib/lazy-styles.ts`. A stylesheet imported
+  the plain way from a lazily loaded module is not lazy: the build writes it into the
+  HTML of every page that could reach the module. The pane's and the sheet's rules are
+  imported as text (`preview.css?inline`, `sheet.css?inline`) and adopted by the document
+  when their module starts; an adopted sheet survives the router's swap of the head.
+  `verify-styles` fails the build if either set of rules turns up in a page again.
+- **Scroll lock.** `lockBodyScroll` sets `overflow: clip` on the body, not `hidden`.
+  With both the root and the body hidden the body became a scroll container, and the
+  sticky header slid off with the page whenever a lock landed after scrolling.
+
+`node scripts/phone-smoke.mjs` (API up, after a build) checks the bar, the row heights,
+and the sheet: every way it opens and closes, Back, Forward, a reload, the full page and
+back, each list that can raise one, and that a wide window fetches none of it. It reads
+only; beacons are answered by the probe.
+
 ## Paper versions
 
 The API sends two facts about revisions and they are deliberately separate: `revised_at`
