@@ -9,7 +9,13 @@ import SplitView from '../components/SplitView.astro';
 import ViewSwitch from '../components/ViewSwitch.astro';
 import Telemetry from '../components/Telemetry.svelte';
 import Base from '../layouts/Base.astro';
-import { catalogMessage, fetchPapers, fetchSavedIds, type PaperSummary } from '../lib/api';
+import {
+  catalogMessage,
+  fetchPapers,
+  fetchSavedIds,
+  fetchSeenIds,
+  type PaperSummary,
+} from '../lib/api';
 
 // The results page: ranked hits for one query, with the same facet vocabulary as the feed.
 // A search without a query is just the feed, so it goes there.
@@ -32,7 +38,8 @@ const subject = params.getAll('subject');
 const topicParam = params.getAll('topic');
 const keyword = params.getAll('keyword');
 
-const [result, savedResult] = await Promise.all([
+const signedIn = Astro.locals.user !== null;
+const [result, savedResult, seenResult] = await Promise.all([
   fetchPapers({
     q,
     days: daysParam,
@@ -50,10 +57,13 @@ const [result, savedResult] = await Promise.all([
   }),
   // The id set is all the save buttons need; the whole library stays where it is.
   fetchSavedIds(Astro.locals.accessToken),
+  // Where the reader has been: a result they already opened says so.
+  signedIn ? fetchSeenIds(Astro.locals.accessToken) : Promise.resolve(null),
 ]);
 const items = result.ok ? result.data.items : null;
 const failure = result.ok ? null : result.failure;
 const savedIds = new Set(savedResult.ok ? savedResult.data : []);
+const openedIds = signedIn ? new Set(seenResult?.ok ? seenResult.data : []) : undefined;
 const rankOf = new Map((items ?? []).map((paper, index) => [paper.id, index]));
 // Retrieval scores are small absolute numbers; the meters read relative within this list.
 const signalMax = Math.max(...(items ?? []).map((hit) => hit.score ?? 0), 0) || 1;
@@ -136,6 +146,7 @@ const filterCount = [
             signalMax={signalMax}
             rank={index}
             saved={savedIds.has(paper.id)}
+            opened={openedIds ? openedIds.has(paper.id) : undefined}
           >
             <Fragment slot="extra">
               {matchedTerms(paper).map((term) => (
@@ -149,7 +160,7 @@ const filterCount = [
     )
   }
 
-  <Telemetry client:idle surface="search" enabled={Astro.locals.user !== null} />
+  <Telemetry client:idle surface="search" enabled={signedIn} />
   <FilterSidebar
     client:ondemand="[data-open-filters]"
     initial={{
