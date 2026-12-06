@@ -26,6 +26,8 @@ export type View = 'cards' | 'table';
 export type Width = 'focused';
 export type Rail = 'collapsed';
 export type Split = 'off';
+// Reading. Papers the reader has opened step back in a list unless this says not to.
+export type Opened = 'off';
 
 export interface Prefs {
   accent?: Accent;
@@ -36,6 +38,7 @@ export interface Prefs {
   width?: Width;
   rail?: Rail;
   split?: Split;
+  opened?: Opened;
 }
 
 export const ACCENTS: readonly Accent[] = ['forest', 'ocean', 'plum'];
@@ -46,6 +49,7 @@ export const VIEWS: readonly View[] = ['cards', 'table'];
 export const WIDTHS: readonly Width[] = ['focused'];
 export const RAILS: readonly Rail[] = ['collapsed'];
 export const SPLITS: readonly Split[] = ['off'];
+export const OPENEDS: readonly Opened[] = ['off'];
 
 // One row per preference: the envelope key, the values it may hold, and the html data
 // attribute the stylesheets key on. theme-script.js carries the same table by hand, and
@@ -68,6 +72,7 @@ const FIELDS: readonly {
   { key: 'width', allowed: WIDTHS, attr: 'width' },
   { key: 'rail', allowed: RAILS, attr: 'rail' },
   { key: 'split', allowed: SPLITS, attr: 'split', unset: 'on' },
+  { key: 'opened', allowed: OPENEDS, attr: 'opened' },
 ];
 
 export const PREFS_KEY = 'rs-prefs';
