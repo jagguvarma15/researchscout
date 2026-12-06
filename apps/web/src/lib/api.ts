@@ -28,6 +28,9 @@ export interface PaperSummary {
   version?: number | null;
   // When the paper was last revised; null for one still at its first version.
   revised_at?: string | null;
+  // When the corpus first stored the paper: what "new since your last visit" compares.
+  // Absent from an API that predates the field, which is how a page knows not to ask.
+  arrived_at?: string | null;
   source: string;
   url: string | null;
   pdf_url: string | null;
@@ -60,6 +63,10 @@ export interface FeedParams {
   /** 'asc' or 'desc'; omitted takes the column's natural direction. */
   direction?: string;
   page?: number;
+  /** Only papers the corpus stored at or after this moment (an ISO timestamp). */
+  arrivedSince?: string;
+  /** How many to return; the page size unless a caller only wants the count. */
+  limit?: number;
 }
 
 export interface PaperPage {
@@ -90,8 +97,9 @@ export async function fetchPapers(
   params: FeedParams,
   token?: string | null,
 ): Promise<CatalogResult<PaperPage>> {
-  const search = new URLSearchParams({ limit: String(PAGE_SIZE) });
+  const search = new URLSearchParams({ limit: String(params.limit ?? PAGE_SIZE) });
   if (params.q) search.set('q', params.q);
+  if (params.arrivedSince) search.set('arrived_since', params.arrivedSince);
   if (params.days) search.set('days', params.days);
   if (params.year) search.set('year', params.year);
   if (params.month) search.set('month', params.month);
@@ -126,6 +134,13 @@ export async function fetchPapers(
 // than the page failing.
 export async function fetchSavedIds(token?: string | null): Promise<CatalogResult<string[]>> {
   const result = await readCatalog<{ ids: string[] }>('/v1/me/saved/ids', token);
+  return result.ok ? { ok: true, data: result.data.ids } : result;
+}
+
+// The papers this reader opened in the last month - what lets a list show where they have
+// already been. A failure, or an API from before the route existed, reads as none.
+export async function fetchSeenIds(token?: string | null): Promise<CatalogResult<string[]>> {
+  const result = await readCatalog<{ ids: string[] }>('/v1/me/seen/ids', token);
   return result.ok ? { ok: true, data: result.data.ids } : result;
 }
 
