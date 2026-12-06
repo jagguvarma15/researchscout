@@ -30,6 +30,8 @@ class PaperSummary(BaseModel):
     # When the paper was last revised, or None for one still at its first version. Known
     # for every row, including those without a recorded version number.
     revised_at: datetime | None = None
+    # When this corpus first stored the paper: what "new since your last visit" compares.
+    arrived_at: datetime | None = None
     source: str
     url: str | None
     pdf_url: str | None
@@ -59,6 +61,7 @@ class PaperSummary(BaseModel):
             published_at=paper.published_at,
             version=paper.version,
             revised_at=paper.updated_at if revised else None,
+            arrived_at=paper.arrived_at,
             source=paper.source,
             url=paper.url,
             pdf_url=paper.pdf_url,
@@ -123,6 +126,12 @@ class FeedResponse(PaperList):
 
 class SavedIdList(BaseModel):
     """Just the saved paper ids - what the feed pages need to light their save buttons."""
+
+    ids: list[str]
+
+
+class SeenIdList(BaseModel):
+    """The papers a reader opened lately - what lets a list show where they have been."""
 
     ids: list[str]
 
@@ -377,6 +386,8 @@ class PrefsEnvelope(BaseModel):
     # The preview pane shows unless it was turned off, so "off" is the one value kept.
     # "on" is what a page loaded before that change still sends; it means the default.
     split: Literal["on", "off"] | None = None
+    # Opened papers recede in a list unless the reader turned that off.
+    opened: Literal["off"] | None = None
 
     @field_validator("split")
     @classmethod
