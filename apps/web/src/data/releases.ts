@@ -34,6 +34,19 @@ export const MIN_API_VERSION = '0.23.0';
 
 export const RELEASES: Release[] = [
   {
+    version: '0.26.0',
+    date: '2026-12-05',
+    title: 'A feed that knows where you left off',
+    highlights: [
+      'The front page says how many papers arrived since your last visit and marks each one with a dot; the count opens just those',
+      'Papers you have already opened step back: a quieter title and an Opened mark, in the feed, search and For you',
+      'Moving through the list with the keyboard counts as opening, the same as pressing a title',
+      'Settings has a switch for the Opened treatment, under Layout, for readers who would rather every row looked the same',
+      'A new account gets a Set up your radar card above the feed: pick fields, add topics in your own words, try a layout, and For you has something to rank against',
+      'For you links to the same card while it has no interests to go on',
+    ],
+  },
+  {
     version: '0.25.0',
     date: '2026-12-04',
     title: 'A paper page that knows your reading list',
