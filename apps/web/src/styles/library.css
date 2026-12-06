@@ -209,7 +209,8 @@ ul[data-status-list] .tags .quick {
 .lib-toast {
   position: fixed;
   left: 50%;
-  bottom: calc(1.25rem + env(safe-area-inset-bottom));
+  /* Above the phone's bottom bar where there is one, which already clears the inset. */
+  bottom: calc(1.25rem + max(env(safe-area-inset-bottom), var(--bottom-bar)));
   z-index: var(--z-notice);
   display: flex;
   align-items: center;
