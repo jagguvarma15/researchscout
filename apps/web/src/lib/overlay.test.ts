@@ -59,7 +59,7 @@ describe('lockBodyScroll', () => {
     document.body.style.overflow = '';
     const unlock = lockBodyScroll();
     expect(root().style.overflow).toBe('hidden');
-    expect(document.body.style.overflow).toBe('hidden');
+    expect(document.body.style.overflow).toBe('clip');
     expect(root().style.overscrollBehavior).toBe('none');
     unlock();
     expect(root().style.overflow).toBe('');
@@ -71,7 +71,7 @@ describe('lockBodyScroll', () => {
     const first = lockBodyScroll();
     const second = lockBodyScroll();
     first();
-    expect(document.body.style.overflow).toBe('hidden'); // the drawer is still open
+    expect(document.body.style.overflow).toBe('clip'); // the drawer is still open
     second();
     expect(document.body.style.overflow).toBe('');
   });
@@ -81,7 +81,7 @@ describe('lockBodyScroll', () => {
     const second = lockBodyScroll();
     first();
     first(); // a double close must not release the second owner's hold
-    expect(document.body.style.overflow).toBe('hidden');
+    expect(document.body.style.overflow).toBe('clip');
     second();
     expect(document.body.style.overflow).toBe('');
   });
