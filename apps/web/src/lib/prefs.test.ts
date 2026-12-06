@@ -41,6 +41,7 @@ beforeEach(() => {
     'data-width',
     'data-rail',
     'data-split',
+    'data-opened',
   ]) {
     document.documentElement.removeAttribute(name);
   }
