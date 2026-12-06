@@ -68,6 +68,9 @@ class Paper(BaseModel):
     labels: list[PaperLabel] | None = None
     # Materialized from citation signals by the store; sources never set it.
     citation_count: int = 0
+    # When this corpus first stored the paper. Set by the store on the way out, never by a
+    # source and never written back: publication is the paper's date, this is ours.
+    arrived_at: datetime | None = None
 
 
 class Signal(BaseModel):
