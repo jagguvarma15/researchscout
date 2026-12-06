@@ -1,0 +1,95 @@
+---
+// The first-run card: what a new account sees above the feed until it has something to go
+// on. Fields and typed topics become the reader's interests (the same list the profile
+// edits), and a layout can be tried on the page behind it before anything is saved.
+//
+// Plain markup, no island: lib/setup-controller.ts reads what is chosen straight from
+// these elements (a pressed field, a topic chip) and the page that renders the card
+// decides whether it is needed, so nothing appears and then hides.
+//
+// No style block either. The rules are src/styles/setup.css, which the page links in its
+// head on the renders that show the card - a scoped block here would ride in the feed's
+// blocking sheet for every reader, nearly all of whom never see the card.
+import { Icon } from 'astro-icon/components';
+
+import { PRESETS } from '../lib/presets';
+import { MAX_INTEREST_LENGTH, STARTER_FIELDS } from '../lib/setup';
+---
+
+<section class="card setup" data-setup aria-labelledby="setup-title">
+  <div class="setup-head">
+    <div class="setup-intro">
+      <h2 id="setup-title">Set up your radar</h2>
+      <p class="lede">
+        Pick what you follow. For you ranks new papers against these, and you can change
+        them any time in your profile.
+      </p>
+    </div>
+    <button class="btn btn-ghost skip" type="button" data-setup-skip>Not now</button>
+  </div>
+
+  <div class="group">
+    <p class="micro-label" id="setup-fields">Fields</p>
+    <div class="options" role="group" aria-labelledby="setup-fields">
+      {
+        STARTER_FIELDS.map((field) => (
+          <button class="pill option" type="button" aria-pressed="false" data-setup-field={field}>
+            {field}
+          </button>
+        ))
+      }
+    </div>
+  </div>
+
+  <form class="group" data-setup-add>
+    <label class="micro-label" for="setup-topic">Topics, in your own words</label>
+    <div class="topics">
+      <ul class="chosen" data-setup-topics></ul>
+      <input
+        id="setup-topic"
+        type="text"
+        maxlength={MAX_INTEREST_LENGTH}
+        placeholder="Add a topic, e.g. agent evaluation"
+        autocomplete="off"
+        enterkeyhint="done"
+      />
+      <button class="btn btn-ghost add" type="submit">Add</button>
+    </div>
+    <template data-setup-chip>
+      <li class="pill topic">
+        <span data-setup-topic-text></span>
+        <button class="remove" type="button" data-setup-remove>
+          <Icon name="lucide:x" aria-hidden="true" />
+        </button>
+      </li>
+    </template>
+  </form>
+
+  <div class="group">
+    <p class="micro-label" id="setup-layout">Layout</p>
+    <div class="presets" role="group" aria-labelledby="setup-layout">
+      {
+        PRESETS.map((preset) => (
+          <button class="preset" type="button" aria-pressed="false" data-setup-preset={preset.id}>
+            <span class="preset-name">{preset.name}</span>
+            <span class="preset-blurb">{preset.blurb}</span>
+          </button>
+        ))
+      }
+    </div>
+  </div>
+
+  <div class="setup-foot">
+    <button class="btn btn-primary" type="button" data-setup-save disabled>
+      Save and open For you
+    </button>
+    <span class="tally" data-setup-count>Nothing chosen yet</span>
+    <span class="error" role="alert" data-setup-error></span>
+  </div>
+</section>
+
+<script>
+  import { initSetupController } from '../lib/setup-controller';
+
+  initSetupController();
+</script>
