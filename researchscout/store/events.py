@@ -99,6 +99,32 @@ def positive_event_vectors(
     ]
 
 
+def opened_paper_ids(
+    session: Session, user_sub: str, *, days: int = 30, limit: int = 2000
+) -> list[str]:
+    """Papers this reader opened lately, most recently opened first.
+
+    "Opened" is the same reading of the log as the positives above - a click, a dwell or a
+    PDF opened - so a list can show which of its papers the reader has already been to.
+    Windowed and capped: the answer rides along with every feed render, and a paper opened
+    two months ago is one the reader may well want to see as fresh again.
+    """
+    since = datetime.now(UTC) - timedelta(days=days)
+    last_at = func.max(EventRow.occurred_at)
+    rows = session.execute(
+        select(EventRow.paper_id)
+        .where(
+            EventRow.user_sub == user_sub,
+            EventRow.event.in_(_POSITIVE_KINDS),
+            EventRow.occurred_at >= since,
+        )
+        .group_by(EventRow.paper_id)
+        .order_by(last_at.desc())
+        .limit(limit)
+    ).scalars()
+    return list(rows)
+
+
 def dismissed_event_paper_ids(session: Session, user_sub: str) -> list[str]:
     """Every paper this reader has ever dismissed, per the event log.
 
