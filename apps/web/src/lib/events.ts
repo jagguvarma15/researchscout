@@ -41,6 +41,10 @@ export function logEvent(event: PaperEvent): void {
   if (!bound) {
     bound = true;
     addEventListener('pagehide', flushEvents);
+    // A client-side navigation never fires pagehide. Sending at its start means a press on
+    // a title has reached the log before the reader can come back to the list, so the row
+    // they opened is marked there.
+    document.addEventListener('astro:before-preparation', flushEvents);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') flushEvents();
     });
