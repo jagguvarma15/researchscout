@@ -6,6 +6,7 @@
 import PaperRow from './PaperRow.astro';
 import PaperTableHead from './PaperTableHead.astro';
 import { formatDate, type PaperSummary } from '../lib/api';
+import { arrivedAfter } from '../lib/visit';
 
 interface Props {
   papers: PaperSummary[];
@@ -19,6 +20,12 @@ interface Props {
   /* Let the reader's cards / table choice re-arrange this list. Off for a list whose rows
      carry their own controls, which the table has no column for. */
   views?: boolean;
+  /* The papers this reader opened lately. When given, opened rows are marked and every
+     other row is ready to be marked the moment it is opened. */
+  openedIds?: Set<string>;
+  /* When the reader's previous visit ended (epoch milliseconds): papers that arrived
+     after it get the "new" dot. */
+  newSince?: number | null;
 }
 
 const {
@@ -29,6 +36,8 @@ const {
   morph = true,
   density = 'full',
   views = false,
+  openedIds,
+  newSince = null,
 } = Astro.props;
 
 // Retrieval scores are small absolute numbers; every meter in this list reads against the
@@ -77,6 +86,8 @@ function formatDayHeading(iso: string): string {
             dismissible={dismissible}
             density={density}
             signalMax={signalMax}
+            opened={openedIds ? openedIds.has(paper.id) : undefined}
+            fresh={arrivedAfter(paper.arrived_at, newSince)}
           />
         ))}
       </ul>
