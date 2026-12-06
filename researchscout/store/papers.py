@@ -382,4 +382,5 @@ def _row_to_paper(row: PaperRow, external_ids: dict[str, str], *, full_text: boo
         sections=row.sections,
         labels=([PaperLabel(**label) for label in row.labels] if row.labels is not None else None),
         citation_count=row.citation_count,
+        arrived_at=row.created_at,
     )
