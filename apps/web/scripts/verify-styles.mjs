@@ -50,6 +50,15 @@ if (!css.includes('Newsreader')) {
   process.exit(1);
 }
 
+// The first-run card has no scoped block: its rules are src/styles/setup.css, imported by
+// address (?url) and linked only on the renders that show the card. A sheet nothing
+// imports any more builds to nothing, and the card would render bare for the one reader
+// who has never seen the site before.
+if (!css.includes('.setup .setup-foot')) {
+  console.error('verify-styles: the first-run card stylesheet (styles/setup.css) is not in the build.');
+  process.exit(1);
+}
+
 const missing = SENTINELS.filter(([, selector]) => !css.includes(selector));
 if (missing.length > 0) {
   console.error(
