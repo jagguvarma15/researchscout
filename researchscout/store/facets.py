@@ -50,6 +50,10 @@ class PaperFacets:
     #: stored row has, rather than from the version number, which older rows lack: the source
     #: reports a first version with ``updated`` equal to ``published``.
     revised: bool | None = None
+    #: Only papers this corpus first stored at or after this moment - "what arrived since I
+    #: was last here". Arrival, not publication: a paper submitted on Friday is delivered by
+    #: Monday's announcement, and it is the delivery a returning reader has not seen.
+    arrived_since: datetime | None = None
     #: Paper ids to leave out entirely. This is what dismissing a paper does, and it is applied
     #: here rather than by dropping rows after the query so that ``total`` and the pager agree
     #: with what is actually on the page. Deliberately not applied under ``q``: a paper you
@@ -157,6 +161,8 @@ def facets_where(facets: PaperFacets) -> ColumnElement[bool] | None:
     if facets.revised:
         # Migration 0038's partial index is written with this exact predicate.
         clauses.append(PaperRow.updated_at > PaperRow.published_at)
+    if facets.arrived_since is not None:
+        clauses.append(PaperRow.created_at >= facets.arrived_since)
     if facets.exclude:
         clauses.append(PaperRow.id.not_in(facets.exclude))
     if facets.only:
