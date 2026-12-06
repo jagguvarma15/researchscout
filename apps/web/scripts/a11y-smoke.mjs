@@ -381,6 +381,43 @@ async function auditAwareness(browser) {
   await auditPage(browser, 'desktop, returning reader', desktop, '/', table, null, returning);
 }
 
+// The phone's paper sheet, raised: a dialog that is not in the tree until a title is
+// pressed, over each list that can raise one. The reading list's carries the paper's status
+// buttons as well. The press would be logged as an open, so the audit answers that itself.
+async function auditPhone(browser) {
+  const phone = WIDTHS.find((width) => width.name === 'phone').viewport;
+  const quiet = async (page) => {
+    await page.addInitScript(() => {
+      navigator.sendBeacon = () => false;
+    });
+    await page.context().route('**/api/events', (route) => route.fulfill({ status: 204, body: '' }));
+    await page.context().addCookies([
+      { name: 'rs-setup', value: 'done', domain: '127.0.0.1', path: '/' },
+    ]);
+  };
+  const raise = async (page) => {
+    await page
+      .waitForFunction(
+        () => performance.getEntriesByType('resource').some((entry) => entry.name.includes('phone-controller')),
+        null,
+        { timeout: 8000 },
+      )
+      .catch(() => {});
+    await page.locator('ul[data-views] li.row a.title').first().click();
+    await page.waitForSelector('[data-sheet-body] [data-preview-of]', { timeout: 8000 });
+    await page.waitForTimeout(500);
+  };
+  for (const path of ['/', '/for-you', '/saved', '/search?q=attention']) {
+    await auditPage(browser, 'phone, paper sheet up', phone, path, null, raise, quiet);
+  }
+  for (const theme of ['dark']) {
+    await auditPage(browser, `phone, paper sheet up, ${theme}`, phone, '/', null, raise, async (page) => {
+      await quiet(page);
+      await page.addInitScript((value) => localStorage.setItem('rs-theme', value), theme);
+    });
+  }
+}
+
 let browser;
 try {
   await waitForServer();
@@ -408,6 +445,7 @@ try {
   await auditLibrary(browser);
   await auditSavedPaper(browser);
   await auditAwareness(browser);
+  await auditPhone(browser);
 } finally {
   await browser?.close();
   server.kill();
