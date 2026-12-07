@@ -459,6 +459,133 @@ async function probeSetup(browser, savedCount) {
   await phone.context.close();
 }
 
+const headState = (page) =>
+  page.evaluate(() => ({
+    picks: [...document.querySelectorAll('.pick summary')].map((summary) =>
+      summary.textContent.replace(/\s+/g, ' ').trim(),
+    ),
+    open: [...document.querySelectorAll('.pick')].map((pick) => pick.open),
+    chips: [...document.querySelectorAll('.chips .chip')].map((chip) => chip.textContent.trim()),
+    chipsInToolbar: document.querySelector('.toolbar .chips') !== null,
+    count: document.querySelector('.filter-count')?.textContent?.trim() ?? null,
+    query: Object.fromEntries(new URLSearchParams(location.search)),
+  }));
+
+// The two menus beside the heading: how far back the list looks and what order it is in.
+// Each choice is a link to the list as rendered with one setting changed, so nothing else
+// the reader had set - in the address or in their saved defaults - is lost on the way.
+async function probeHeading(browser) {
+  const plain = await reader(browser, {});
+  await open(plain.page, '/?topic=nlp&days=30&page=2');
+  const before = await headState(plain.page);
+  record(
+    'the heading names the window and the order the list is showing',
+    before.picks[0] === 'Last 30 days' && before.picks[1] === 'Newest',
+    JSON.stringify(before.picks),
+  );
+  record(
+    'the window and the order are not repeated as chips, and the chips sit in the toolbar',
+    before.chipsInToolbar &&
+      before.chips.length > 0 &&
+      !before.chips.some((chip) => /^Last \d+ days|^Sorted|Most cited|Newest/.test(chip)),
+    JSON.stringify(before.chips),
+  );
+  record('a window in the address still counts as a filter in use', before.count === '2', String(before.count));
+
+  await plain.page.locator('.pick summary').nth(1).click();
+  await plain.page.locator('.pick summary').nth(0).click();
+  const swapped = await headState(plain.page);
+  record(
+    'opening one menu closes the other',
+    swapped.open[0] === true && swapped.open[1] === false,
+    JSON.stringify(swapped.open),
+  );
+  await plain.page.keyboard.press('Escape');
+  const escaped = await headState(plain.page);
+  await plain.page.locator('.pick summary').nth(1).click();
+  await plain.page.locator('h1').first().click();
+  const outside = await headState(plain.page);
+  record(
+    'Escape and a press outside both close an open menu',
+    escaped.open.every((value) => !value) && outside.open.every((value) => !value),
+    JSON.stringify({ escaped: escaped.open, outside: outside.open }),
+  );
+
+  await plain.page.locator('.pick summary').nth(1).click();
+  await plain.page.locator('.pick-menu a', { hasText: 'Most cited' }).click();
+  await plain.page.waitForURL(/sort=citations/, { timeout: 8000 }).catch(() => {});
+  const sorted = await headState(plain.page);
+  record(
+    'choosing an order keeps the topic and the window and goes back to the first page',
+    sorted.query.sort === 'citations' &&
+      sorted.query.topic === 'nlp' &&
+      sorted.query.days === '30' &&
+      sorted.query.page === undefined &&
+      sorted.picks[1] === 'Most cited',
+    JSON.stringify({ query: sorted.query, picks: sorted.picks }),
+  );
+  await plain.page.locator('.pick summary').nth(0).click();
+  await plain.page.locator('.pick-menu a', { hasText: 'Last 90 days' }).click();
+  await plain.page.waitForURL(/days=90/, { timeout: 8000 }).catch(() => {});
+  const widened = await headState(plain.page);
+  record(
+    'choosing a window keeps the topic and the order',
+    widened.query.days === '90' && widened.query.sort === 'citations' && widened.query.topic === 'nlp',
+    JSON.stringify(widened.query),
+  );
+  await plain.context.close();
+
+  // A reader whose saved defaults shape the bare feed: the menus show those defaults, and a
+  // choice spells the rest out, since an address that names a filter no longer gets them.
+  const kept = await reader(browser, {});
+  await kept.context.addCookies([
+    cookie('rs-feed-defaults', encodeURIComponent(JSON.stringify({ sort: 'citations', days: '30', topic: '' }))),
+  ]);
+  await open(kept.page, '/');
+  const defaults = await headState(kept.page);
+  record(
+    'saved defaults show in the heading on the bare feed',
+    defaults.picks[0] === 'Last 30 days' && defaults.picks[1] === 'Most cited',
+    JSON.stringify(defaults.picks),
+  );
+  await kept.page.locator('.pick summary').nth(0).click();
+  await kept.page.locator('.pick-menu a', { hasText: 'Last 7 days' }).click();
+  await kept.page.waitForURL(/days=7/, { timeout: 8000 }).catch(() => {});
+  const narrowed = await headState(kept.page);
+  record(
+    'choosing a window keeps the saved order',
+    narrowed.query.days === '7' && narrowed.query.sort === 'citations' && narrowed.picks[1] === 'Most cited',
+    JSON.stringify({ query: narrowed.query, picks: narrowed.picks }),
+  );
+  await open(kept.page, '/');
+  await kept.page.locator('.pick summary').nth(1).click();
+  await kept.page.locator('.pick-menu a', { hasText: 'Newest' }).click();
+  await kept.page.waitForURL(/\?/, { timeout: 8000 }).catch(() => {});
+  const newest = await headState(kept.page);
+  record(
+    'choosing Newest over a saved order gives Newest, with the saved window kept',
+    newest.picks[1] === 'Newest' && newest.picks[0] === 'Last 30 days' && newest.query.days === '30',
+    JSON.stringify({ query: newest.query, picks: newest.picks }),
+  );
+  await kept.context.close();
+
+  const phone = await reader(browser, { width: 390, height: 844 });
+  await open(phone.page, '/?days=30');
+  await phone.page.locator('.pick summary').nth(1).click();
+  const box = await phone.page.evaluate(() => {
+    const menu = document.querySelector('.pick[open] .pick-menu')?.getBoundingClientRect();
+    return menu
+      ? { left: Math.round(menu.left), right: Math.round(menu.right), wide: document.documentElement.scrollWidth }
+      : null;
+  });
+  record(
+    'on a phone an open menu stays inside the screen',
+    box !== null && box.left >= 0 && box.right <= 390 && box.wide <= 390,
+    JSON.stringify(box),
+  );
+  await phone.context.close();
+}
+
 let browser;
 let keeper = null;
 let interests = null;
@@ -488,6 +615,7 @@ try {
   await probeNew(browser, items);
   await probeOpened(browser, keeper, items);
   await probeSetup(browser, saved.length);
+  await probeHeading(browser);
 } catch (error) {
   record('probe run', false, error instanceof Error ? error.message : String(error));
 } finally {
