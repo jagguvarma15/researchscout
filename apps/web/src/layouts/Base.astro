@@ -114,6 +114,7 @@ const webSha = process.env.VERCEL_GIT_COMMIT_SHA ?? null;
       // listeners inside survive every swap.
       import { initLayoutController } from '../lib/layout-controller';
       import { initNavDirection } from '../lib/nav-direction';
+      import { LAYOUT_EVENT, PREFS_EVENT } from '../lib/prefs';
       import { initPrefsSync } from '../lib/prefs-sync';
       import { initSaveController } from '../lib/save-controller';
       import { initErrorReporting } from '../lib/sentry-client';
@@ -128,16 +129,35 @@ const webSha = process.env.VERCEL_GIT_COMMIT_SHA ?? null;
       initPrefsSync();
       initErrorReporting();
 
-      // What only a phone needs - the paper sheet - is fetched only at a phone's width, and
-      // from here rather than as an island of its own: code it shares with this script is
-      // then already on the page, where a separate entry would have split it into extra
-      // requests for every reader.
-      const phone = window.matchMedia('(max-width: 40rem)');
-      const phoneKit = () => {
-        if (phone.matches) void import('../lib/phone-controller').then((kit) => kit.initPhoneController());
+      // The paper sheet - what a press on a row opens where no preview pane is beside the
+      // list - is fetched only on a page that has such a list and no pane showing, and from
+      // here rather than as an island of its own: code it shares with this script is then
+      // already on the page, where a separate entry would have split it into extra requests
+      // for every reader. The pane has its own loader (lib/layout-controller.ts); the two
+      // conditions are each other's opposite.
+      const wide = window.matchMedia('(min-width: 80rem)');
+      let sheetAsked = false;
+      const sheetKit = () => {
+        if (sheetAsked || document.querySelector('ul[data-views]') === null) return;
+        const pane =
+          document.documentElement.dataset.split === 'on' &&
+          wide.matches &&
+          document.querySelector('[data-preview-pane]') !== null;
+        if (pane) return;
+        sheetAsked = true;
+        void import('../lib/sheet-controller')
+          .then((kit) => kit.initSheetController())
+          .catch(() => {
+            // A failed chunk load: a row press does nothing and the name is still a link.
+            // Ask again on the next page.
+            sheetAsked = false;
+          });
       };
-      phoneKit();
-      phone.addEventListener('change', phoneKit);
+      sheetKit();
+      wide.addEventListener('change', sheetKit);
+      document.addEventListener('astro:page-load', sheetKit);
+      document.addEventListener(PREFS_EVENT, sheetKit);
+      document.addEventListener(LAYOUT_EVENT, sheetKit);
     </script>
   </head>
   <body>
