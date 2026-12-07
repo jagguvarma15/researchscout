@@ -27,8 +27,10 @@ function row(id: string, saved = false, signal = true): string {
       </div>
       <p class="tags">
         ${signal ? '<span class="sig"><span class="val">0.42</span></span>' : ''}
+        <a class="kw" href="/?keyword=attention">attention</a>
         <button class="dismiss" data-dismiss>Dismiss</button>
       </p>
+      <p class="abstract">Abstract of ${id}</p>
     </li>`;
 }
 
@@ -39,6 +41,12 @@ function page(rows = IDS.map((id, index) => row(id, index === 1))): string {
       <ul data-views>${rows.join('')}</ul>
       <aside data-preview-pane>
         <p role="status" data-preview-status></p>
+        <div data-preview-bar hidden>
+          <span data-preview-count></span>
+          <button data-preview-prev></button>
+          <button data-preview-next></button>
+          <button data-preview-close></button>
+        </div>
         <div data-preview-body><div data-preview-empty>Pick a paper</div></div>
       </aside>
     </div>`;
@@ -92,6 +100,22 @@ const title = (id: string) =>
   [...document.querySelectorAll<HTMLAnchorElement>('a.title')].find(
     (link) => link.getAttribute('href') === `/papers/${id}`
   ) as HTMLAnchorElement;
+
+const rowOf = (id: string) => title(id).closest('li') as HTMLElement;
+
+/** A part of the row that is nothing but the row: where a press means "preview this". */
+const card = (id: string) => rowOf(id).querySelector('.abstract') as HTMLElement;
+
+const bar = () => document.querySelector('[data-preview-bar]') as HTMLElement;
+const tool = (name: 'prev' | 'next' | 'close') =>
+  bar().querySelector(`[data-preview-${name}]`) as HTMLElement;
+const count = () => bar().querySelector('[data-preview-count]')?.textContent;
+
+function rest(target: Element): void {
+  const event = new MouseEvent('pointerover', { bubbles: true });
+  Object.defineProperty(event, 'pointerType', { value: 'mouse' });
+  target.dispatchEvent(event);
+}
 
 function stubMatchMedia() {
   vi.stubGlobal(
@@ -158,12 +182,11 @@ describe('when the pane is showing', () => {
   });
 });
 
-describe('a press on a title', () => {
+describe('a press on a row', () => {
   it('selects the row, loads its fragment and records it in the address', async () => {
     await arrive();
-    const event = press(title(IDS[1]));
+    press(card(IDS[1]));
     await settle();
-    expect(event.defaultPrevented).toBe(true);
     expect(fetchMock).toHaveBeenLastCalledWith(
       `/partials/paper/${IDS[1]}`,
       expect.objectContaining({ signal: expect.any(AbortSignal) })
@@ -177,9 +200,50 @@ describe('a press on a title', () => {
     );
   });
 
+  it('is the whole row: its edge and its byline select as well as its abstract', async () => {
+    await arrive();
+    press(rowOf(IDS[2]));
+    await settle();
+    expect(shown()).toBe(IDS[2]);
+    press(rowOf(IDS[1]).querySelector('.tags') as HTMLElement);
+    await settle();
+    expect(shown()).toBe(IDS[1]);
+  });
+
+  it('leaves the name a link: a press on it is not claimed and selects nothing', async () => {
+    await arrive();
+    let claimed = true;
+    // jsdom follows an unprevented link press; stop it after the controller has looked.
+    title(IDS[1]).addEventListener(
+      'click',
+      (e) => {
+        claimed = e.defaultPrevented;
+        e.preventDefault();
+      },
+      { once: true }
+    );
+    press(title(IDS[1]));
+    await settle();
+    expect(claimed).toBe(false);
+    expect(shown()).toBe(IDS[0]);
+    expect(param()).toBeNull();
+  });
+
+  it('leaves the row\'s own controls to themselves', async () => {
+    await arrive();
+    const other = rowOf(IDS[2]);
+    const keyword = other.querySelector('a.kw') as HTMLElement;
+    keyword.addEventListener('click', (e) => e.preventDefault(), { once: true });
+    press(keyword);
+    press(other.querySelector('button[data-save]') as HTMLElement);
+    await settle();
+    expect(shown()).toBe(IDS[0]);
+    expect(currentRow()?.dataset.paperId).toBe(IDS[0]);
+  });
+
   it('gives the pane the saved state and the meter of the row', async () => {
     await arrive();
-    press(title(IDS[1]));
+    press(card(IDS[1]));
     await settle();
     const save = body().querySelector('button[data-save]');
     expect(save?.getAttribute('aria-pressed')).toBe('true');
@@ -193,45 +257,47 @@ describe('a press on a title', () => {
     expect(body().querySelector('[data-preview-signal-cell]')?.hasAttribute('hidden')).toBe(true);
   });
 
-  it('leaves a modified press to open the paper elsewhere', async () => {
+  it('is not a modified press, which means "somewhere else"', async () => {
     await arrive();
     for (const init of [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { button: 1 }]) {
-      const event = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...init });
-      // jsdom follows an unprevented link press; stop it after the controller has looked.
-      title(IDS[2]).addEventListener('click', (e) => e.preventDefault(), { once: true });
-      let claimed = false;
-      document.addEventListener('click', (e) => (claimed = e.defaultPrevented), {
-        capture: true,
-        once: true,
-      });
-      title(IDS[2]).dispatchEvent(event);
-      expect(claimed).toBe(false);
+      press(card(IDS[2]), init);
     }
     await settle();
     expect(shown()).toBe(IDS[0]);
   });
 
-  it('is an ordinary link when the pane is not showing', async () => {
+  it('is not the end of a text selection inside the row', async () => {
     await arrive();
+    const text = card(IDS[2]).firstChild as Text;
+    const range = document.createRange();
+    range.setStart(text, 0);
+    range.setEnd(text, 8);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+    press(card(IDS[2]));
+    await settle();
+    expect(shown()).toBe(IDS[0]);
+    window.getSelection()?.removeAllRanges();
+    press(card(IDS[2]));
+    await settle();
+    expect(shown()).toBe(IDS[2]);
+  });
+
+  it('does nothing while the pane is not showing', async () => {
+    await arrive();
+    const calls = fetchMock.mock.calls.length;
     wide = false;
-    let claimed = true;
-    title(IDS[1]).addEventListener(
-      'click',
-      (e) => {
-        claimed = e.defaultPrevented;
-        e.preventDefault();
-      },
-      { once: true }
-    );
-    press(title(IDS[1]));
-    expect(claimed).toBe(false);
+    press(card(IDS[1]));
+    await settle();
+    expect(fetchMock.mock.calls.length).toBe(calls);
+    expect(param()).toBeNull();
   });
 
   it('does not refetch a paper it already holds', async () => {
     await arrive();
-    press(title(IDS[1]));
+    press(card(IDS[1]));
     await settle();
-    press(title(IDS[0]));
+    press(card(IDS[0]));
     await settle();
     expect(shown()).toBe(IDS[0]);
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -243,8 +309,8 @@ describe('a press on a title', () => {
     fetchMock.mockImplementationOnce(
       () => new Promise<Response>((resolve) => (release = resolve))
     );
-    press(title(IDS[1]));
-    press(title(IDS[2]));
+    press(card(IDS[1]));
+    press(card(IDS[2]));
     await settle();
     release(respond(IDS[1]));
     await settle();
@@ -255,11 +321,11 @@ describe('a press on a title', () => {
   it('says so, with a way onward, when the fragment cannot be loaded', async () => {
     await arrive();
     fetchMock.mockResolvedValueOnce(new Response('', { status: 502 }));
-    press(title(IDS[1]));
+    press(card(IDS[1]));
     await settle();
     expect(body().querySelector('.pv-failed a')?.getAttribute('href')).toBe(`/papers/${IDS[1]}`);
     fetchMock.mockRejectedValueOnce(new Error('offline'));
-    press(title(IDS[2]));
+    press(card(IDS[2]));
     await settle();
     expect(body().querySelector('.pv-failed a')?.getAttribute('href')).toBe(`/papers/${IDS[2]}`);
   });
@@ -269,9 +335,122 @@ describe('a press on a title', () => {
     fetchMock.mockResolvedValueOnce(
       new Response('<p class="pv-missing">Nothing is stored</p>', { status: 404 })
     );
-    press(title(IDS[1]));
+    press(card(IDS[1]));
     await settle();
     expect(body().querySelector('.pv-missing')).not.toBeNull();
+  });
+});
+
+describe('the bar at the top of the pane', () => {
+  it('is hidden until a paper is selected and says where in the list that paper is', async () => {
+    await arrive(page([]));
+    expect(bar().hidden).toBe(true);
+    await arrive();
+    expect(bar().hidden).toBe(false);
+    expect(count()).toBe('1 of 3');
+    press(card(IDS[2]));
+    await settle();
+    expect(count()).toBe('3 of 3');
+  });
+
+  it('moves the selection with its buttons, and marks the ends', async () => {
+    await arrive();
+    expect(tool('prev').getAttribute('aria-disabled')).toBe('true');
+    expect(tool('next').getAttribute('aria-disabled')).toBe('false');
+    press(tool('next'));
+    press(tool('next'));
+    await settle();
+    expect(shown()).toBe(IDS[2]);
+    expect(param()).toBe(IDS[2]);
+    expect(tool('next').getAttribute('aria-disabled')).toBe('true');
+    // At the end the button is spent: a press on it goes nowhere.
+    press(tool('next'));
+    await settle();
+    expect(shown()).toBe(IDS[2]);
+    press(tool('prev'));
+    await settle();
+    expect(shown()).toBe(IDS[1]);
+  });
+
+  it('closes the preview from its button, as Escape does', async () => {
+    await arrive();
+    press(card(IDS[1]));
+    await settle();
+    press(tool('close'));
+    expect(currentRow()).toBeNull();
+    expect(bar().hidden).toBe(true);
+    expect(param()).toBeNull();
+    expect(body().querySelector('[data-preview-empty]')).not.toBeNull();
+  });
+
+  it('keeps its count true when rows leave the list', async () => {
+    await arrive();
+    press(card(IDS[2]));
+    await settle();
+    rowOf(IDS[0]).hidden = true;
+    document.dispatchEvent(new CustomEvent(ROWS_CHANGED));
+    expect(count()).toBe('2 of 2');
+  });
+});
+
+describe('loading ahead', () => {
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  it('fetches the paper a pointer rests on, so the press needs no request', async () => {
+    await arrive();
+    rest(card(IDS[1]));
+    await wait(160);
+    await settle();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // Fetched, not shown: nothing was chosen.
+    expect(shown()).toBe(IDS[0]);
+    press(card(IDS[1]));
+    await settle();
+    expect(shown()).toBe(IDS[1]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not fetch for a pointer that only passes over', async () => {
+    await arrive();
+    rest(card(IDS[1]));
+    rest(document.body);
+    await wait(160);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for a request already on its way instead of sending it again', async () => {
+    await arrive();
+    let release: (response: Response) => void = () => {};
+    fetchMock.mockImplementationOnce(
+      () => new Promise<Response>((resolve) => (release = resolve))
+    );
+    rest(card(IDS[2]));
+    await wait(160);
+    press(card(IDS[2]));
+    await settle();
+    expect(shown()).toBe(IDS[0]);
+    release(respond(IDS[2]));
+    await settle();
+    expect(shown()).toBe(IDS[2]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('fetches the row after the one a key lands on', async () => {
+    await arrive();
+    key(document.body, 'j');
+    await settle();
+    expect(shown()).toBe(IDS[1]);
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual(
+      IDS.map((id) => `/partials/paper/${id}`)
+    );
+  });
+
+  it('is skipped for a reader who asked their browser to save data', async () => {
+    vi.stubGlobal('navigator', { ...navigator, connection: { saveData: true } });
+    await arrive();
+    rest(card(IDS[1]));
+    await wait(160);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -309,7 +488,7 @@ describe('the keyboard', () => {
 
   it('closes the preview on Escape and puts the resting text back', async () => {
     await arrive();
-    press(title(IDS[1]));
+    press(card(IDS[1]));
     await settle();
     key(document.body, 'Escape');
     expect(currentRow()).toBeNull();
@@ -318,21 +497,58 @@ describe('the keyboard', () => {
     expect(param()).toBeNull();
   });
 
-  it('opens the selected paper in full on Enter, as a real press on its title', async () => {
+  it('opens the selected paper in full on Enter or o, as a real press on its name', async () => {
     await arrive();
-    press(title(IDS[1]));
+    press(card(IDS[1]));
     await settle();
-    let navigated = false;
-    title(IDS[1]).addEventListener(
-      'click',
-      (e) => {
-        navigated = !e.defaultPrevented;
-        e.preventDefault();
-      },
-      { once: true }
-    );
-    key(document.body, 'Enter');
-    expect(navigated).toBe(true);
+    for (const name of ['Enter', 'o']) {
+      let navigated = false;
+      title(IDS[1]).addEventListener(
+        'click',
+        (e) => {
+          navigated = !e.defaultPrevented;
+          e.preventDefault();
+        },
+        { once: true }
+      );
+      key(document.body, name);
+      expect(navigated).toBe(true);
+    }
+  });
+
+  it('saves the selected paper on s, through the row\'s own button', async () => {
+    await arrive();
+    press(card(IDS[1]));
+    await settle();
+    let pressed = 0;
+    rowOf(IDS[1]).querySelector('button[data-save]')?.addEventListener('click', () => (pressed += 1));
+    key(document.body, 's');
+    expect(pressed).toBe(1);
+    // The press was on a button, not on the row: the selection stays where it was.
+    expect(shown()).toBe(IDS[1]);
+  });
+
+  it('dismisses the selected paper on e and moves on', async () => {
+    await arrive();
+    let pressed = 0;
+    rowOf(IDS[0]).querySelector('[data-dismiss]')?.addEventListener('click', () => (pressed += 1));
+    key(document.body, 'e');
+    await settle();
+    expect(pressed).toBe(1);
+    expect(shown()).toBe(IDS[1]);
+  });
+
+  it('leaves s, e and o alone while typing or with nothing selected', async () => {
+    await arrive();
+    let pressed = 0;
+    for (const button of document.querySelectorAll('button[data-save], [data-dismiss]')) {
+      button.addEventListener('click', () => (pressed += 1));
+    }
+    const field = document.getElementById('field') as HTMLElement;
+    for (const name of ['s', 'e', 'o']) key(field, name);
+    clearPreview();
+    for (const name of ['s', 'e', 'o']) key(document.body, name);
+    expect(pressed).toBe(0);
   });
 
   it('leaves Enter on a focused control to that control', async () => {
@@ -345,8 +561,25 @@ describe('the keyboard', () => {
 });
 
 describe('leaving a selection', () => {
-  it('closes the preview when the selected row is dismissed', async () => {
+  it('moves on to the next row when the selected row is dismissed', async () => {
     await arrive();
+    press(currentRow()?.querySelector('[data-dismiss]') as HTMLElement);
+    await settle();
+    expect(shown()).toBe(IDS[1]);
+    expect(param()).toBe(IDS[1]);
+  });
+
+  it('moves back to the row before when the last row is dismissed', async () => {
+    await arrive();
+    press(card(IDS[2]));
+    await settle();
+    press(currentRow()?.querySelector('[data-dismiss]') as HTMLElement);
+    await settle();
+    expect(shown()).toBe(IDS[1]);
+  });
+
+  it('closes the preview when the only row is dismissed', async () => {
+    await arrive(page([row(IDS[0])]));
     press(currentRow()?.querySelector('[data-dismiss]') as HTMLElement);
     expect(currentRow()).toBeNull();
     expect(body().querySelector('[data-preview-empty]')).not.toBeNull();
@@ -360,7 +593,7 @@ describe('leaving a selection', () => {
 
   it('keeps the paper on screen through an unrelated preference change', async () => {
     await arrive();
-    press(title(IDS[2]));
+    press(card(IDS[2]));
     await settle();
     const calls = fetchMock.mock.calls.length;
     history.replaceState(null, '', '/');
@@ -379,7 +612,7 @@ describe('leaving a selection', () => {
 
   it('starts over on a new page', async () => {
     await arrive();
-    press(title(IDS[2]));
+    press(card(IDS[2]));
     await settle();
     await arrive(page([row('arxiv:2612.00009')]));
     expect(shown()).toBe('arxiv:2612.00009');
@@ -399,7 +632,7 @@ describe('the exported calls', () => {
 
   it('clearPreview leaves the address alone unless asked', async () => {
     await arrive();
-    press(title(IDS[1]));
+    press(card(IDS[1]));
     await settle();
     clearPreview();
     expect(param()).toBe(IDS[1]);
@@ -468,7 +701,7 @@ describe('when a script changes the rows', () => {
 
   it('leaves a selection alone while its row is still there, and a closed preview closed', async () => {
     await arrive();
-    press(title(IDS[2]));
+    press(card(IDS[2]));
     await settle();
     const calls = fetchMock.mock.calls.length;
     document.dispatchEvent(new CustomEvent(ROWS_CHANGED));
@@ -490,7 +723,7 @@ describe('telling the page what the pane shows', () => {
     document.addEventListener(PREVIEW_SHOWN, listen);
     try {
       await arrive();
-      press(title(IDS[2]));
+      press(card(IDS[2]));
       await settle();
     } finally {
       document.removeEventListener(PREVIEW_SHOWN, listen);
@@ -547,6 +780,17 @@ describe('reading in the pane counts as opening', () => {
       { event: 'click', paper_id: IDS[1], rank: 1, surface: 'preview' },
       { event: 'click', paper_id: IDS[0], rank: 0, surface: 'preview' },
     ]);
+  });
+
+  it('marks the row a press selects, and records it as read in the preview', async () => {
+    await arrive(page(IDS.map((id, index) => tracked(id, index))));
+    press(card(IDS[2]));
+    await settle();
+    expect(rowOf(IDS[2]).classList.contains('opened')).toBe(true);
+    flushEvents();
+    const sent = (navigator.sendBeacon as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    const body = JSON.parse(await (sent[1] as Blob).text()) as { events: unknown[] };
+    expect(body.events).toEqual([{ event: 'click', paper_id: IDS[2], rank: 2, surface: 'preview' }]);
   });
 
   it('marks and records nothing on a page that does not track opens', async () => {
