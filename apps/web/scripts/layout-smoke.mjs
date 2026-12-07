@@ -218,9 +218,25 @@ async function probeControls(browser) {
   return stored;
 }
 
+// A press on a row that is on nothing but the row: its own padding, clear of the name, the
+// chips and the buttons, each of which does something else.
+const pressRow = (page, index) =>
+  page.locator('ul[data-views] li[data-paper-id]').nth(index).click({ position: { x: 6, y: 6 } });
+
 async function probeSplit(browser) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  // Reading in the pane is recorded and a dismissal is remembered; neither belongs on the
+  // account these probes run as, so both are answered here.
+  await context.addInitScript(() => {
+    navigator.sendBeacon = () => true;
+  });
+  await context.route('**/api/events', (route) => route.fulfill({ status: 204, body: '' }));
+  await context.route('**/api/me/dismissals**', (route) => route.fulfill({ status: 204, body: '' }));
   const page = await context.newPage();
+  const fragments = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/partials/paper/')) fragments.push(decodeURIComponent(request.url()));
+  });
   await page.goto(FEED, { waitUntil: 'load' });
   await clearAccountPrefs(page);
 
@@ -232,6 +248,9 @@ async function probeSplit(browser) {
       shown: document.querySelector('[data-preview-of]')?.dataset.previewOf ?? null,
       param: new URL(location.href).searchParams.get('p'),
       path: location.pathname,
+      count: document.querySelector('[data-preview-bar]:not([hidden]) [data-preview-count]')?.textContent ?? null,
+      sheet: document.querySelector('[data-sheet-root]')?.classList.contains('open') ?? false,
+      sheetShown: document.querySelector('[data-sheet-body] [data-preview-of]')?.dataset.previewOf ?? null,
     }));
   const ids = await page.evaluate(() =>
     [...document.querySelectorAll('ul[data-views] li[data-paper-id]')].map((row) => row.dataset.paperId),
@@ -246,14 +265,114 @@ async function probeSplit(browser) {
     JSON.stringify(opened),
   );
 
-  // A press on a title selects instead of navigating.
-  await page.locator('ul[data-views] li[data-paper-id] a.title').nth(2).click();
+  // A press on a row selects it; the name is not part of that.
+  await pressRow(page, 2);
   const picked = await settled(state, (value) => value.shown === ids[2]);
   record(
-    'a press on a title previews that paper and stays on the list',
+    'a press on a row previews that paper and stays on the list',
     picked.shown === ids[2] && picked.current === ids[2] && picked.param === ids[2] && picked.path === '/',
     JSON.stringify(picked),
   );
+  record(
+    'the bar at the top of the pane says where in the list that paper is',
+    picked.count === `3 of ${ids.length}`,
+    String(picked.count),
+  );
+  // Where the bar sits: flush with the top of the pane, the paper starting under it and
+  // not behind it, and still there once the paper has been scrolled.
+  const barBox = () =>
+    page.evaluate(() => {
+      const pane = document.querySelector('[data-preview-pane]');
+      const top = (element) => Math.round(element.getBoundingClientRect().top);
+      const bar = pane.querySelector('[data-preview-bar]');
+      return {
+        gap: top(bar) - top(pane) - pane.clientTop,
+        under: top(pane.querySelector('[data-preview-of]')) - Math.round(bar.getBoundingClientRect().bottom),
+        scrolled: pane.scrollTop,
+      };
+    });
+  const atRest = await barBox();
+  // A short paper fits the pane and gives nothing to scroll, so the pane is made short
+  // for the length of the check.
+  await page.evaluate(() => {
+    const pane = document.querySelector('[data-preview-pane]');
+    pane.style.maxHeight = '18rem';
+    pane.scrollTop = 160;
+  });
+  await page.waitForTimeout(150);
+  const pinned = await barBox();
+  await page.evaluate(() => {
+    const pane = document.querySelector('[data-preview-pane]');
+    pane.scrollTop = 0;
+    pane.style.maxHeight = '';
+  });
+  record(
+    'the bar is flush with the top of the pane, the paper starts under it, and it stays when the paper scrolls',
+    atRest.gap === 0 && atRest.under >= 0 && pinned.scrolled > 0 && pinned.gap === 0,
+    JSON.stringify({ atRest, pinned }),
+  );
+
+  // The row's own controls keep doing their own thing: Save saves, and selects nothing.
+  const otherSave = page.locator('ul[data-views] li[data-paper-id]').nth(4).locator('button[data-save]');
+  await otherSave.click();
+  const savedOther = await settled(() => otherSave.getAttribute('aria-pressed'), (value) => value === 'true');
+  const afterSave = await state();
+  await otherSave.click();
+  await settled(() => otherSave.getAttribute('aria-pressed'), (value) => value === 'false');
+  record(
+    'a press on a row\'s Save button saves and leaves the selection where it was',
+    savedOther === 'true' && afterSave.shown === ids[2],
+    `pressed ${savedOther}, showing ${afterSave.shown}`,
+  );
+
+  // Dragging across a row's text to copy it ends in a click on the row; that is not a press.
+  const byline = await page.locator('ul[data-views] li[data-paper-id]').nth(5).locator('.authors').boundingBox();
+  await page.mouse.move(byline.x + 2, byline.y + byline.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(byline.x + Math.min(byline.width - 2, 90), byline.y + byline.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  const selectedText = await page.evaluate(() => String(window.getSelection()).length);
+  const afterDrag = await state();
+  await page.evaluate(() => window.getSelection()?.removeAllRanges());
+  record(
+    'selecting text in a row does not preview it',
+    selectedText > 0 && afterDrag.shown === ids[2],
+    `${selectedText} characters selected, showing ${afterDrag.shown}`,
+  );
+
+  // Resting the pointer on a row fetches its paper ahead of the press.
+  const aheadOf = (id) => fragments.filter((url) => url.endsWith(`/partials/paper/${id}`)).length;
+  await page.locator('ul[data-views] li[data-paper-id]').nth(6).hover({ position: { x: 6, y: 6 } });
+  await settled(async () => aheadOf(ids[6]), (value) => value === 1);
+  const before = aheadOf(ids[6]);
+  await pressRow(page, 6);
+  const hovered = await settled(state, (value) => value.shown === ids[6]);
+  record(
+    'a row the pointer rested on is fetched once, and its press needs no request',
+    before === 1 && aheadOf(ids[6]) === 1 && hovered.shown === ids[6],
+    `${before} before the press, ${aheadOf(ids[6])} after`,
+  );
+
+  // The bar's buttons move the selection and close it.
+  await page.locator('[data-preview-prev]').click();
+  const stepped = await settled(state, (value) => value.shown === ids[5]);
+  await page.locator('[data-preview-next]').click();
+  const steppedBack = await settled(state, (value) => value.shown === ids[6]);
+  await page.locator('[data-preview-close]').click();
+  const barClosed = await settled(state, (value) => value.current === null);
+  record(
+    'the bar\'s previous, next and close buttons move and close the selection',
+    stepped.shown === ids[5] && stepped.count === `6 of ${ids.length}` && steppedBack.shown === ids[6] &&
+      barClosed.current === null && barClosed.count === null && barClosed.param === null,
+    `${stepped.shown} (${stepped.count}), ${steppedBack.shown}, then ${JSON.stringify(barClosed)}`,
+  );
+  await pressRow(page, 2);
+  await settled(state, (value) => value.shown === ids[2]);
+
+  // The preview's own title is a way to the page too.
+  const paneTitle = await page.locator('[data-preview-pane] .pv-title a').getAttribute('href');
+  record('the title in the pane links to the paper\'s page', paneTitle === `/papers/${ids[2]}`, String(paneTitle));
 
   // What the pane shows came from the server with its math typeset and its actions wired.
   const inside = await page.evaluate(() => {
@@ -331,6 +450,55 @@ async function probeSplit(browser) {
     page.url(),
   );
 
+  // The keys for working down a list: s saves, e dismisses and moves on, o opens.
+  await page.goto(FEED, { waitUntil: 'load' });
+  await settled(state, (value) => value.shown === ids[0]);
+  await page.keyboard.press('j');
+  await settled(state, (value) => value.shown === ids[1]);
+  const keyedSave = page.locator('ul[data-views] li[aria-current="true"] button[data-save]');
+  await page.keyboard.press('s');
+  const keySaved = await settled(() => keyedSave.getAttribute('aria-pressed'), (value) => value === 'true');
+  await page.keyboard.press('s');
+  const keyUnsaved = await settled(() => keyedSave.getAttribute('aria-pressed'), (value) => value === 'false');
+  record(
+    's saves the selected paper and s again takes it off the list',
+    keySaved === 'true' && keyUnsaved === 'false',
+    `${keySaved} then ${keyUnsaved}`,
+  );
+  await page.keyboard.press('e');
+  const movedOn = await settled(state, (value) => value.shown === ids[2]);
+  const gone = await settled(
+    () => page.evaluate((id) => !document.querySelector(`li[data-paper-id="${CSS.escape(id)}"]`), ids[1]),
+    (value) => value === true,
+  );
+  record(
+    'e dismisses the selected paper and the pane moves on to the next one',
+    movedOn.shown === ids[2] && movedOn.current === ids[2] && gone === true,
+    `showing ${movedOn.shown}, dismissed row gone: ${gone}`,
+  );
+  // The notice a dismissal raises holds the keyboard until it is answered.
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(400);
+  await page.locator('main').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('o');
+  await page.waitForURL(/\/papers\//, { timeout: 8000 }).catch(() => {});
+  record(
+    'o opens the selected paper in full',
+    new URL(page.url()).pathname === `/papers/${ids[2]}`,
+    page.url(),
+  );
+
+  // The name is the way to the page, pane or no pane.
+  await page.goto(FEED, { waitUntil: 'load' });
+  await settled(state, (value) => value.shown === ids[0]);
+  await page.locator('ul[data-views] li[data-paper-id] a.title').nth(3).click();
+  await page.waitForURL(/\/papers\//, { timeout: 8000 }).catch(() => {});
+  record(
+    'a press on a paper\'s name opens its page, with the pane showing',
+    new URL(page.url()).pathname === `/papers/${ids[3]}`,
+    page.url(),
+  );
+
   // Turning it off is the one thing that is stored, and it stays off.
   await page.goto(FEED, { waitUntil: 'load' });
   await settled(state, (value) => value.shown !== null);
@@ -346,13 +514,44 @@ async function probeSplit(browser) {
   await page.waitForTimeout(600);
   const stillOff = await state();
   const pressed = await page.locator('[data-toggle-split]').getAttribute('aria-pressed');
+  record(
+    'it stays off across a reload',
+    stillOff.split === null && stillOff.pane === 'none' && stillOff.current === null && pressed === 'false',
+    `${JSON.stringify(stillOff)}, pressed ${pressed}`,
+  );
+
+  // With no pane a row press still previews: the same paper, in a panel over the list.
+  await pressRow(page, 1);
+  const sheet = await settled(state, (value) => value.sheetShown === ids[1], 8000);
+  // Measured once it has finished sliding in.
+  const panel = await settled(
+    () =>
+      page.evaluate(() => {
+        const box = document.querySelector('[data-sheet-panel]')?.getBoundingClientRect();
+        return box ? { right: Math.round(window.innerWidth - box.right), height: Math.round(box.height), full: window.innerHeight } : null;
+      }),
+    (value) => value !== null && value.right === 0,
+  );
+  record(
+    'with the pane off a row press opens the preview in a panel at the right edge',
+    sheet.sheet && sheet.sheetShown === ids[1] && sheet.current === ids[1] && sheet.path === '/' &&
+      panel !== null && panel.right === 0 && panel.height === panel.full,
+    `${JSON.stringify(sheet)}, panel ${JSON.stringify(panel)}`,
+  );
+  await page.keyboard.press('Escape');
+  const sheetClosed = await settled(state, (value) => value.sheet === false);
+  record(
+    'Escape closes that panel and the list is as it was',
+    sheetClosed.sheet === false && sheetClosed.current === null && sheetClosed.path === '/' &&
+      !page.url().includes('#paper='),
+    `${JSON.stringify(sheetClosed)}, at ${page.url()}`,
+  );
   await page.locator('ul[data-views] li[data-paper-id] a.title').first().click();
   await page.waitForURL(/\/papers\//, { timeout: 8000 }).catch(() => {});
   record(
-    'it stays off across a reload, and a title is a link again',
-    stillOff.split === null && stillOff.pane === 'none' && stillOff.current === null &&
-      pressed === 'false' && new URL(page.url()).pathname.startsWith('/papers/'),
-    `${JSON.stringify(stillOff)}, pressed ${pressed}, landed on ${new URL(page.url()).pathname}`,
+    'and the name opens the paper\'s page there too',
+    new URL(page.url()).pathname === `/papers/${ids[0]}`,
+    `landed on ${new URL(page.url()).pathname}`,
   );
   await page.goto(FEED, { waitUntil: 'load' });
   await page.locator('[data-toggle-split]').click();
@@ -365,16 +564,26 @@ async function probeSplit(browser) {
     `${JSON.stringify(back)}, stored: ${JSON.stringify(backStored)}`,
   );
 
-  // Below 80rem there is no room for a pane: a title is a link whatever is stored.
+  // Below 80rem there is no room for a pane, whatever is stored: a row press opens the
+  // panel, the name opens the page.
   await page.setViewportSize({ width: 1180, height: 900 });
   await page.goto(FEED, { waitUntil: 'load' });
   const narrow = await state();
+  await pressRow(page, 2);
+  const narrowSheet = await settled(state, (value) => value.sheetShown === ids[2], 8000);
+  record(
+    'below 80rem there is no pane and a row press opens the panel',
+    narrow.pane === 'none' && narrow.current === null && narrowSheet.sheet && narrowSheet.sheetShown === ids[2],
+    `pane ${narrow.pane}, ${JSON.stringify(narrowSheet)}`,
+  );
+  await page.locator('[data-sheet-close]').click();
+  await settled(state, (value) => value.sheet === false);
   await page.locator('ul[data-views] li[data-paper-id] a.title').first().click();
   await page.waitForURL(/\/papers\//, { timeout: 8000 }).catch(() => {});
   record(
-    'below 80rem there is no pane and a title opens the paper page',
-    narrow.pane === 'none' && narrow.current === null && new URL(page.url()).pathname.startsWith('/papers/'),
-    `pane ${narrow.pane}, landed on ${new URL(page.url()).pathname}`,
+    'and a name opens the paper page',
+    new URL(page.url()).pathname === `/papers/${ids[0]}`,
+    `landed on ${new URL(page.url()).pathname}`,
   );
 
   await clearAccountPrefs(page);
