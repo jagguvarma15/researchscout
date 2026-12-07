@@ -21,8 +21,11 @@ import 'katex/dist/katex.min.css';
 //   switch - the universal .01ms guard cannot still a scroll-driven animation.
 // - The .going rules are the dismiss collapse Telemetry sequences; the reveal goes off by
 //   name while a row is leaving or its fill would beat the collapse transition.
-// - With the preview pane on, the selected row carries aria-current="true"
-//   (lib/preview-controller.ts) and a.title is the element whose press selects it.
+// - In a list that opts in with data-views, a.title is the way to the paper's page and a
+//   press anywhere else on the row previews it (lib/row-press.ts): anything added to a row
+//   that should do something of its own when pressed must be a link or a button, or the
+//   press will preview instead. The row being previewed carries aria-current="true",
+//   set by lib/preview-controller.ts (the pane) or lib/paper-sheet.ts (the sheet).
 // - The cards and table views at the end of the stylesheet are CSS over this same markup,
 //   switched by html[data-view] inside a list that opts in with data-views. The table
 //   places cells by class (.title, .authors, .rev, .badge-primary, .cites, .sig, the save
@@ -327,8 +330,13 @@ const revision = versionLabel(paper);
     text-decoration: none;
     transition: color var(--dur-fast) var(--ease-out);
   }
+  /* Underlined as well as coloured: the row around it is pressable too (it previews), so
+     the name has to read as the separate way in - the link to the page. */
   .title:hover {
     color: var(--accent);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.18em;
   }
   /* During a directional page slide the per-title morph names would pin every title in
      place while the root moves; lib/nav-direction holds the attribute across both
@@ -541,9 +549,9 @@ const revision = versionLabel(paper);
     .row.going {
       transform: translateX(0.75rem);
     }
-    /* Short rows. In a list that opts in to views, a title press on a phone raises the
-       paper in a sheet (lib/paper-sheet.ts), and the sheet has the abstract and the way to
-       the PDF. So the row is something to scan - the title, one line of who, one line of
+    /* Short rows. In a list that opts in to views, a press on a row raises the paper in
+       a sheet on a phone (lib/paper-sheet.ts), and the sheet has the abstract and the way
+       to the PDF. So the row is something to scan - the title, one line of who, one line of
        what it is about - and a screen holds twice the papers. Cards are left alone: a
        reader who chose them chose to see the abstracts. The same cuts the list makes
        beside the preview pane on a wide window, for the same reason. */
@@ -926,5 +934,27 @@ const revision = versionLabel(paper);
     :global(html[data-split='on'][data-view='table'] .split ul[data-views]) .tags > .dismiss {
       display: none;
     }
+  }
+
+  /* Pressable rows ---------------------------------------------------------------------
+     In a list that opts in to views the whole row previews its paper when pressed, so it
+     takes the pointer; and the row whose preview is up is marked wherever that preview
+     is - the split view above has its own, stronger rule for the pane. Last in the sheet
+     so it sits over the cards' and the table's own row fills.
+
+     The pointer is not decoration: Safari on a phone only sends a press on plain text to
+     a listener further up the page when the element takes the pointer. And the second
+     rule is for Chrome on a touch screen, which moves a tap to the nearest thing that
+     reacts to one and stops counting a row once something inside it does - a finger on
+     the byline would land on the name above or a chip below. A press state of their own,
+     even one that changes nothing, makes the plain parts of a row somewhere to tap. */
+  :global(ul[data-views]) .row {
+    cursor: pointer;
+  }
+  :global(ul[data-views]) .row :is(.meta, .abstract):active {
+    cursor: pointer;
+  }
+  :global(html ul[data-views]) .row[aria-current='true'] {
+    background: var(--accent-soft);
   }
 </style>
