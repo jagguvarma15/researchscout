@@ -80,6 +80,16 @@ const THEME_KEY = 'rs-theme';
 export const PREFS_VERSION = 2;
 /** Dispatched on document after every change; detail is the stored envelope. */
 export const PREFS_EVENT = 'rs:prefschange';
+/**
+ * Dispatched on document when the layout attributes moved without a preference changing:
+ * Scout docked or left, or the window crossed a width the docked layout turns on.
+ */
+export const LAYOUT_EVENT = 'rs:layoutchange';
+
+// Scout docks as a column at this width and wider; narrower it opens over the page.
+export const DOCK_COLUMN = '(min-width: 80rem)';
+// The docked column and the preview pane both fit beside a list from here up.
+export const DOCK_ROOMY = '(min-width: 90rem)';
 
 /** What is stored, and what a signed-in account keeps a copy of. */
 export type PrefsEnvelope = Prefs & { v: typeof PREFS_VERSION; at: number };
@@ -147,6 +157,21 @@ export function applyPrefAttributes(prefs: Prefs): void {
     if (value) root.setAttribute(`data-${field.attr}`, value);
     else root.removeAttribute(`data-${field.attr}`);
   }
+  // Scout docked beside the page takes a column of its own, and the layout gives it the
+  // room: the rail is icons, and on a window too narrow for three columns the preview
+  // pane steps aside. Neither is a choice the reader made, so neither is stored - the
+  // attributes say what is on screen, and they go back when Scout leaves. theme-script.js
+  // does the same before first paint.
+  if (root.dataset.scout === 'docked' && window.matchMedia(DOCK_COLUMN).matches) {
+    root.setAttribute('data-rail', 'collapsed');
+    if (!window.matchMedia(DOCK_ROOMY).matches) root.removeAttribute('data-split');
+  }
+}
+
+/** Put the layout attributes back in line after Scout docked or left, or the window moved. */
+export function relayout(): void {
+  applyPrefAttributes(readPrefs());
+  document.dispatchEvent(new CustomEvent(LAYOUT_EVENT));
 }
 
 /**
