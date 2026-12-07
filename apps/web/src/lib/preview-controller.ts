@@ -17,7 +17,7 @@ import { adoptStyles } from './lazy-styles';
 import { PREVIEW_SHOWN, ROWS_CHANGED } from './list-events';
 import { markOpened } from './opened';
 import { adornFragment, clearFragments, failureNote, fetchFragment, heldFragment } from './paper-fragment';
-import { PREFS_EVENT } from './prefs';
+import { LAYOUT_EVENT, PREFS_EVENT } from './prefs';
 
 // Below this the pane is not shown and titles are ordinary links again.
 const WIDE = '(min-width: 80rem)';
@@ -321,6 +321,8 @@ export function initPreviewController(): void {
   document.addEventListener('keydown', onKeydown);
   document.addEventListener('astro:page-load', onPageLoad);
   document.addEventListener(PREFS_EVENT, sync);
+  // Scout's docked column takes the pane's place on a window too narrow for both.
+  document.addEventListener(LAYOUT_EVENT, sync);
   document.addEventListener(ROWS_CHANGED, onRowsChanged);
   window.matchMedia(WIDE).addEventListener('change', sync);
   // The page-load that brought this module in has already fired.
