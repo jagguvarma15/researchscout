@@ -16,6 +16,7 @@
   import { onMount } from 'svelte';
 
   import { flushEvents, logEvent } from '../lib/events';
+  import { ROWS_CHANGED } from '../lib/list-events';
   import { prefersReducedMotion } from '../lib/motion';
   import { markOpened } from '../lib/opened';
 
@@ -58,6 +59,12 @@
     if (empty) empty.hidden = document.querySelector('[data-paper-id]') !== null;
   }
 
+  // The list is a row shorter, or has one back: whatever keeps a place in it (the preview
+  // pane's "3 of 20") hears about it the same way it hears the reading list move a row.
+  function rowsChanged() {
+    document.dispatchEvent(new CustomEvent(ROWS_CHANGED));
+  }
+
   function remove(card: HTMLElement): () => void {
     const list = card.parentElement;
     const before = card.nextElementSibling;
@@ -71,6 +78,7 @@
       card.style.removeProperty('height');
       if (wasOnlyCard && section) section.hidden = true;
       syncFeedEmpty();
+      rowsChanged();
     };
 
     if (prefersReducedMotion()) {
@@ -100,6 +108,7 @@
       card.style.removeProperty('height');
       if (section) section.hidden = false;
       syncFeedEmpty();
+      rowsChanged();
     };
   }
 
