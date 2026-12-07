@@ -10,6 +10,7 @@ import {
   SPLITS,
   VIEWS,
   WIDTHS,
+  applyPrefAttributes,
   applyTheme,
   readEnvelope,
   readPrefs,
@@ -67,6 +68,7 @@ beforeEach(() => {
     'data-rail',
     'data-split',
     'data-opened',
+    'data-scout',
     'data-account-prefs',
   ]) {
     document.documentElement.removeAttribute(name);
@@ -280,5 +282,87 @@ describe('both sides write the same chrome color', () => {
     expect(inline).toEqual(typed);
     // Pinned literally as well, so a matching change on both sides still surfaces in review.
     expect(inline).toEqual([hex, hex]);
+  });
+});
+
+describe('both sides lay the page out the same way around a docked Scout', () => {
+  // A window of a given width, in rem: every min-width query is answered from it, so a
+  // breakpoint that drifted on one side shows up as a different layout at some width.
+  function windowOf(rem: number) {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn().mockImplementation((query: string) => {
+        const min = /min-width:\s*([\d.]+)rem/.exec(query);
+        return { matches: min ? rem >= Number(min[1]) : false, addEventListener: vi.fn() };
+      }),
+    );
+  }
+
+  function layout(): Record<string, string | null> {
+    const root = document.documentElement;
+    return {
+      scout: root.getAttribute('data-scout'),
+      rail: root.getAttribute('data-rail'),
+      split: root.getAttribute('data-split'),
+    };
+  }
+
+  const WIDTHS_REM = [40, 64, 79.9, 80, 85, 89.9, 90, 120];
+  const CHOICES = [{}, { rail: 'collapsed' }, { split: 'off' }, { rail: 'collapsed', split: 'off' }] as const;
+
+  it.each(WIDTHS_REM.flatMap((rem) => CHOICES.map((choice) => [rem, choice] as const)))(
+    'at %srem with %j stored',
+    (rem, choice) => {
+      windowOf(rem);
+      updatePrefs(choice);
+      localStorage.setItem('rs-scout-dock', '1');
+
+      // The typed side, as lib/scout-dock-state.svelte.ts drives it.
+      document.documentElement.setAttribute('data-scout', 'docked');
+      applyPrefAttributes(readPrefs());
+      const typed = layout();
+
+      for (const name of ['data-scout', 'data-rail', 'data-split']) {
+        document.documentElement.removeAttribute(name);
+      }
+      runInlineScript();
+      expect(layout()).toEqual(typed);
+    },
+  );
+
+  it('the column takes the rail to icons and, short of 90rem, the pane with it', () => {
+    localStorage.setItem('rs-scout-dock', '1');
+    windowOf(85);
+    runInlineScript();
+    expect(layout()).toEqual({ scout: 'docked', rail: 'collapsed', split: null });
+    windowOf(95);
+    runInlineScript();
+    expect(layout()).toEqual({ scout: 'docked', rail: 'collapsed', split: 'on' });
+  });
+
+  it('below 80rem the choice is on the page and changes nothing about it', () => {
+    localStorage.setItem('rs-scout-dock', '1');
+    windowOf(70);
+    runInlineScript();
+    expect(layout()).toEqual({ scout: 'docked', rail: null, split: 'on' });
+  });
+
+  it('nothing stored, nothing docked', () => {
+    windowOf(120);
+    runInlineScript();
+    expect(layout()).toEqual({ scout: null, rail: null, split: 'on' });
+    localStorage.setItem('rs-scout-dock', 'yes');
+    runInlineScript();
+    expect(layout().scout).toBeNull();
+  });
+
+  it('the stored preferences are never rewritten by the docked layout', () => {
+    windowOf(85);
+    localStorage.setItem('rs-scout-dock', '1');
+    runInlineScript();
+    document.documentElement.setAttribute('data-scout', 'docked');
+    applyPrefAttributes(readPrefs());
+    expect(readPrefs()).toEqual({});
+    expect(localStorage.getItem('rs-prefs')).toBeNull();
   });
 });
