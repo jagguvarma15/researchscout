@@ -1,14 +1,18 @@
-// The paper sheet: on a phone, a press on a paper's title raises that paper over the list
-// instead of leaving it - the abstract, Save, the way to the PDF and to the full page - and
-// lets go of it again with a drag down, a press outside, the Close button or Back.
+// The paper sheet: where no preview pane is beside the list - a phone, a tablet, a wide
+// window with the pane turned off - a press on a paper's row or card raises that paper over
+// the list instead of leaving it: the abstract, Save, the way to the PDF and to the full
+// page. The paper's name is not part of that; it is a link and opens the page
+// (lib/row-press.ts has the rule, which the pane shares). On a phone the sheet rises from
+// the bottom and can be dragged down; on anything wider it comes in from the right. A press
+// outside, the Close button, Escape or Back lets go of it.
 //
-// It is the phone's counterpart of the preview pane and shows the same fragment
-// (lib/paper-fragment.ts), announced the same way (rs:preview-shown), so the reading list
-// adds its status, tags and note under the paper here exactly as it does in the pane.
+// It is the pane's counterpart and shows the same fragment (lib/paper-fragment.ts),
+// announced the same way (rs:preview-shown), so the reading list adds its status, tags and
+// note under the paper here exactly as it does in the pane.
 //
 // The sheet is built here, not rendered by the server, and its styles travel inside this
-// module (lib/lazy-styles.ts): nothing of it reaches a reader on a wide window, and a
-// phone that has not loaded it yet simply follows the title to the paper's page.
+// module (lib/lazy-styles.ts): nothing of it reaches a reader whose pane is showing, and
+// until it has loaded a row press simply does nothing.
 //
 // Open is a fact of the address: `#paper=<id>`. The entry is added through the client
 // router (the `push` handed to initPaperSheet), which is what makes Back close the sheet
@@ -22,12 +26,17 @@ import sheetStyles from '../styles/sheet.css?inline';
 import { adoptStyles } from './lazy-styles';
 import { PREVIEW_SHOWN } from './list-events';
 import { prefersReducedMotion } from './motion';
+import { notePreviewed } from './opened';
 import { lockBodyScroll, trapFocus } from './overlay';
 import { adornFragment, failureNote, fetchFragment, heldFragment } from './paper-fragment';
+import { LAYOUT_EVENT, PREFS_EVENT } from './prefs';
+import { paneShowing, ROWS, rowPress } from './row-press';
 
-// Wider than this the title is a link again (or, wider still, a press for the pane).
+// At this width the sheet rises from the bottom and follows a finger; wider, it is a
+// panel at the right edge.
 const PHONE = '(max-width: 40rem)';
-const ROWS = 'ul[data-views] li[data-paper-id]';
+// Where the pane can show; crossing it changes which of the two a row press belongs to.
+const WIDE = '(min-width: 80rem)';
 const HASH = '#paper=';
 // How long the sheet takes to leave; its contents are kept until it has.
 const LEAVE_MS = 260;
@@ -73,9 +82,18 @@ function rowFor(id: string): HTMLElement | null {
   return rows().find((row) => row.dataset.paperId === id) ?? null;
 }
 
-/** True where a title press raises the sheet: a phone-width window on a page with a list. */
+/** True where a row press raises the sheet: a page with a list and no pane showing beside it. */
 export function sheetActive(): boolean {
-  return window.matchMedia(PHONE).matches && document.querySelector('ul[data-views]') !== null;
+  return document.querySelector('ul[data-views]') !== null && !paneShowing();
+}
+
+// The row the sheet was raised from is marked like the pane's selection, so the list
+// behind the veil shows which paper this is.
+function mark(id: string | null): void {
+  for (const row of rows()) {
+    if (row.dataset.paperId === id) row.setAttribute('aria-current', 'true');
+    else row.removeAttribute('aria-current');
+  }
 }
 
 /** The paper the sheet is showing, or null while it is down. */
@@ -224,6 +242,7 @@ function raise(id: string): void {
     container.classList.add('open');
   }
   current = id;
+  mark(id);
   panel?.focus({ preventScroll: true });
   void load(id);
 }
@@ -234,6 +253,7 @@ function lower(): void {
   inflight?.abort();
   inflight = null;
   current = null;
+  mark(null);
   drag = null;
   unlock?.();
   unlock = null;
@@ -259,7 +279,7 @@ function lower(): void {
   returnFocus = null;
 }
 
-/** Raise the sheet on a paper in the list, as a press on its title does. */
+/** Raise the sheet on a paper in the list, as a press on its row does. */
 export function openSheet(id: string): void {
   if (!sheetActive() || !rowFor(id)) return;
   raise(id);
@@ -309,16 +329,10 @@ function onClick(event: MouseEvent): void {
     }
   }
   if (!sheetActive()) return;
-  // A modified or middle click means "open this somewhere else"; let it.
-  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
-    return;
-  }
-  const row = target.closest<HTMLElement>(ROWS);
-  const id = row?.dataset.paperId;
-  if (!row || !id || !target.closest('a.title')) return;
-  // Before the client router sees it: this press raises the sheet, it does not navigate.
-  event.preventDefault();
-  openSheet(id);
+  const press = rowPress(event);
+  if (!press) return;
+  notePreviewed(press.row, press.id);
+  openSheet(press.id);
 }
 
 function onKeydown(event: KeyboardEvent): void {
@@ -336,7 +350,8 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 function onPointerDown(event: PointerEvent): void {
-  if (current === null || drag !== null) return;
+  // Only the bottom sheet is dragged away; the side panel has nowhere to be dragged to.
+  if (current === null || drag !== null || !window.matchMedia(PHONE).matches) return;
   const target = event.target instanceof Element ? event.target : null;
   if (!target?.closest('[data-sheet-grip]') || target.closest('[data-sheet-close]')) return;
   drag = { pointer: event.pointerId, startY: event.clientY, startAt: event.timeStamp, dy: 0 };
@@ -385,7 +400,7 @@ export function initPaperSheet(using?: SheetRoutes): void {
   // The fragment's own styles first, then the sheet's, which adjust them.
   adoptStyles('preview', previewStyles);
   adoptStyles('sheet', sheetStyles);
-  // Capture, so a title press is claimed before the client router's own listener runs.
+  // Capture, so a press on Close or the veil is handled before anything under it.
   document.addEventListener('click', onClick, { capture: true });
   document.addEventListener('keydown', onKeydown);
   document.addEventListener('pointerdown', onPointerDown);
@@ -396,7 +411,11 @@ export function initPaperSheet(using?: SheetRoutes): void {
   document.addEventListener('astro:page-load', sync);
   window.addEventListener('popstate', sync);
   window.addEventListener('hashchange', sync);
-  window.matchMedia(PHONE).addEventListener('change', sync);
+  // The pane arriving - the window widened, Preview turned on, Scout undocked - takes
+  // over from a sheet that is up.
+  window.matchMedia(WIDE).addEventListener('change', sync);
+  document.addEventListener(PREFS_EVENT, sync);
+  document.addEventListener(LAYOUT_EVENT, sync);
   // The page-load that brought this module in has already fired.
   sync();
 }
