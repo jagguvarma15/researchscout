@@ -13,6 +13,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
+import { CONVERSATION } from './chat-seed.mjs';
+
 const root = fileURLToPath(new URL('..', import.meta.url));
 const PORT = 4395;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -418,6 +420,94 @@ async function auditPhone(browser) {
   }
 }
 
+// Scout in a place of its own. The docked column is a region beside the page, audited with
+// a conversation in it (answer cards, citations, the provenance line) at the two widths it
+// lays the page out differently, in both themes, and empty with a paper pinned. The sheet
+// is a dialog over the page, audited on a phone and - raised from a paper - on a tablet.
+// None of it is in the tree until it is asked for, and its code arrives after load.
+async function auditScout(browser, details) {
+  const seed = ({ docked = false, theme = null, seeded = true } = {}) =>
+    async (page) => {
+      await page.addInitScript(
+        ([envelope, dock, value]) => {
+          navigator.sendBeacon = () => false;
+          if (envelope) localStorage.setItem('rs-scout-chat', JSON.stringify(envelope));
+          if (dock) localStorage.setItem('rs-scout-dock', '1');
+          if (value) localStorage.setItem('rs-theme', value);
+        },
+        [seeded ? CONVERSATION : null, docked, theme],
+      );
+      await page.context().route('**/api/events', (route) => route.fulfill({ status: 204, body: '' }));
+      await page.context().addCookies([
+        { name: 'rs-setup', value: 'done', domain: '127.0.0.1', path: '/' },
+      ]);
+    };
+  const composer = (page) =>
+    page.waitForSelector('[data-scout-dock] .sd-composer input', { state: 'visible', timeout: 8000 });
+  const settle = async (page) => {
+    await composer(page);
+    await page.waitForTimeout(600); // past the slide and the thread's own entrance
+  };
+
+  const wide = { width: 1440, height: 900 };
+  const desktop = WIDTHS.find((width) => width.name === 'desktop').viewport;
+  const phone = WIDTHS.find((width) => width.name === 'phone').viewport;
+  await auditPage(browser, '1440, Scout docked', wide, '/?days=90', null, settle, seed({ docked: true }));
+  await auditPage(browser, '1440, Scout docked, dark', wide, '/?days=90', null, settle, seed({ docked: true, theme: 'dark' }));
+  await auditPage(browser, '1440, Scout docked', wide, '/topics', null, settle, seed({ docked: true }));
+  await auditPage(browser, 'desktop, Scout docked', desktop, '/?days=90', null, settle, seed({ docked: true }));
+  await auditPage(browser, 'desktop, Scout docked, dark', desktop, '/?days=90', null, settle, seed({ docked: true, theme: 'dark' }));
+  await auditPage(
+    browser,
+    '1440, Scout docked empty with a paper pinned',
+    wide,
+    '/?days=90',
+    null,
+    async (page) => {
+      await page.locator('[data-preview-pane] [data-ask-scout]').click();
+      await settle(page);
+    },
+    seed({ seeded: false }),
+  );
+
+  // The same thread where it has always been, under the search field: its code is fetched
+  // the first time a conversation is shown, so it had never been in an audited tree.
+  const field = async (page) => {
+    await page.click('.site-header input[role="combobox"]');
+    await page.waitForSelector('#omnibox-panel .thread .msg', { timeout: 8000 });
+    await page.waitForTimeout(500);
+  };
+  await auditPage(browser, 'desktop, conversation under the search field', desktop, '/?days=90', null, field, seed());
+  await auditPage(browser, 'desktop, conversation under the search field, dark', desktop, '/?days=90', null, field, seed({ theme: 'dark' }));
+  await auditPage(browser, 'phone, conversation under the search field', phone, '/?days=90', null, field, seed());
+
+  const raise = async (page) => {
+    await page.locator('[data-open-scout]').click();
+    await settle(page);
+  };
+  await auditPage(browser, 'phone, Scout sheet up', phone, '/?days=90', null, raise, seed());
+  await auditPage(browser, 'phone, Scout sheet up, dark', phone, '/?days=90', null, raise, seed({ theme: 'dark' }));
+  await auditPage(browser, 'phone, Scout sheet up, empty', phone, '/?days=90', null, raise, seed({ seeded: false }));
+
+  const paper = details.find((path) => path.startsWith('/papers/'));
+  if (!paper) {
+    console.log('note: no paper page discovered - the tablet Scout sheet was not audited');
+    return;
+  }
+  await auditPage(
+    browser,
+    'tablet, Scout sheet up from the paper',
+    { width: 900, height: 1100 },
+    paper,
+    null,
+    async (page) => {
+      await page.locator('[data-ask-scout]').first().click();
+      await settle(page);
+    },
+    seed(),
+  );
+}
+
 let browser;
 try {
   await waitForServer();
@@ -446,6 +536,7 @@ try {
   await auditSavedPaper(browser);
   await auditAwareness(browser);
   await auditPhone(browser);
+  await auditScout(browser, details);
 } finally {
   await browser?.close();
   server.kill();
