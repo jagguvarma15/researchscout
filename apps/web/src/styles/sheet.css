@@ -1,6 +1,8 @@
-/* The paper sheet a phone raises over a list (lib/paper-sheet.ts builds the markup and
-   imports this file, so a reader on a wide window never downloads it). What the sheet holds
-   is the preview fragment, styled by preview.css; this is the frame around it. */
+/* The paper sheet raised over a list that has no preview pane beside it (lib/paper-sheet.ts
+   builds the markup and imports this file, so a reader whose pane is showing never
+   downloads it). What the sheet holds is the preview fragment, styled by preview.css; this
+   is the frame around it: a sheet from the bottom on a phone, a panel from the right on
+   anything wider. */
 
 [data-sheet-root] {
   position: fixed;
@@ -121,4 +123,44 @@
 }
 .sheet-skeleton .short {
   width: 60%;
+}
+
+/* Wider than a phone: a panel at the right edge, the full height of the window, with the
+   list still in sight beside it. Nothing to drag - Close, Escape, a press outside and Back
+   are the ways out - so the grip is only the row that holds Close. */
+@media (min-width: 40.01rem) {
+  .sheet {
+    top: 0;
+    left: auto;
+    width: min(34rem, calc(100vw - 3rem));
+    max-height: none;
+    border-top: 0;
+    border-left: 1px solid var(--line-strong);
+    border-radius: 0;
+    transform: translateX(100%);
+  }
+  .sheet-grip {
+    height: 3.25rem;
+    padding: 0 0.75rem;
+    cursor: default;
+    touch-action: auto;
+  }
+  .sheet-handle {
+    display: none;
+  }
+  .sheet-body {
+    padding: 0 1.6rem 1.6rem;
+  }
+  /* Room for the buttons side by side at their own widths, as in the pane. */
+  .sheet-body .pv-actions .btn,
+  .sheet-body .pv-actions .save-wrap {
+    flex: 0 1 auto;
+  }
+  .sheet-body .pv-actions .btn,
+  .sheet-body .pv-actions .save.labeled {
+    height: 2.375rem;
+  }
+  .sheet-body .pv-actions .save.labeled {
+    width: auto;
+  }
 }
