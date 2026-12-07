@@ -68,6 +68,9 @@
      indicator's strip), and zero wherever there is no bar: anything anchored to the bottom
      edge adds it rather than asking how wide the window is. */
   --bottom-bar: 0px;
+  /* The room Scout's docked column takes at the right edge, and zero when it is not
+     docked: the page, the footer and the rail all add it. */
+  --scout-dock: 0px;
 
   /* Layering. One scale for every surface that competes at the document root, so the
      stacking order reads in one place instead of twenty-one scattered integers: sticky
@@ -326,6 +329,31 @@ svg[data-icon] {
 @media (min-width: 64.01rem) {
   html[data-rail='collapsed'] {
     --rail-width: 3.75rem;
+  }
+}
+
+/* Scout docked: a column of its own at the right edge, under the header, with the rail to
+   its left. Only the box is here - what fills it arrives with its code
+   (styles/scout-dock.css) - because a page that opens docked has to be laid out that way
+   from the first frame. Below 80rem there is no room for the column and Scout opens as a
+   sheet over the page instead. */
+.scout-dock {
+  display: none;
+}
+@media (min-width: 80rem) {
+  html[data-scout='docked'] {
+    --scout-dock: 26rem;
+  }
+  html[data-scout='docked'] .scout-dock {
+    position: fixed;
+    top: var(--nav-height);
+    right: 0;
+    bottom: 0;
+    z-index: var(--z-rail);
+    display: flex;
+    width: var(--scout-dock);
+    border-left: 1px solid var(--line);
+    background: var(--surface);
   }
 }
 
