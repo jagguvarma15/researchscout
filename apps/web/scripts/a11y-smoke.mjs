@@ -383,7 +383,7 @@ async function auditAwareness(browser) {
   await auditPage(browser, 'desktop, returning reader', desktop, '/', table, null, returning);
 }
 
-// The phone's paper sheet, raised: a dialog that is not in the tree until a title is
+// The phone's paper sheet, raised: a dialog that is not in the tree until a row is
 // pressed, over each list that can raise one. The reading list's carries the paper's status
 // buttons as well. The press would be logged as an open, so the audit answers that itself.
 async function auditPhone(browser) {
@@ -400,12 +400,12 @@ async function auditPhone(browser) {
   const raise = async (page) => {
     await page
       .waitForFunction(
-        () => performance.getEntriesByType('resource').some((entry) => entry.name.includes('phone-controller')),
+        () => performance.getEntriesByType('resource').some((entry) => entry.name.includes('sheet-controller')),
         null,
         { timeout: 8000 },
       )
       .catch(() => {});
-    await page.locator('ul[data-views] li.row a.title').first().click();
+    await page.locator('ul[data-views] li.row').first().click({ position: { x: 6, y: 6 } });
     await page.waitForSelector('[data-sheet-body] [data-preview-of]', { timeout: 8000 });
     await page.waitForTimeout(500);
   };
@@ -418,6 +418,64 @@ async function auditPhone(browser) {
       await page.addInitScript((value) => localStorage.setItem('rs-theme', value), theme);
     });
   }
+}
+
+// Choosing a paper. Wider than a phone, a row pressed where no pane is beside the list
+// raises the same dialog as a panel at the right edge; with the pane showing, a row further
+// down puts both of the pane bar's arrows in play (the first row leaves "previous" disabled
+// and so exempt from the contrast check); and the two menus beside the feed's heading are
+// link lists that are not rendered until opened.
+async function auditSelection(browser) {
+  const desktop = { width: 1440, height: 900 };
+  const tablet = { width: 900, height: 1100 };
+  const phone = WIDTHS.find((width) => width.name === 'phone').viewport;
+  const quiet = (theme = null) => async (page) => {
+    await page.addInitScript((value) => {
+      navigator.sendBeacon = () => false;
+      if (value) localStorage.setItem('rs-theme', value);
+    }, theme);
+    await page.context().route('**/api/events', (route) => route.fulfill({ status: 204, body: '' }));
+    await page.context().addCookies([
+      { name: 'rs-setup', value: 'done', domain: '127.0.0.1', path: '/' },
+    ]);
+  };
+  const raise = async (page) => {
+    await page
+      .waitForFunction(
+        () => performance.getEntriesByType('resource').some((entry) => entry.name.includes('sheet-controller')),
+        null,
+        { timeout: 8000 },
+      )
+      .catch(() => {});
+    await page.locator('ul[data-views] li.row').nth(1).click({ position: { x: 6, y: 6 } });
+    await page.waitForSelector('[data-sheet-body] [data-preview-of]', { timeout: 8000 });
+    await page.waitForTimeout(500);
+  };
+  const paneOff = { name: 'preview off', prefs: { split: 'off' } };
+  await auditPage(browser, 'desktop, paper panel up', desktop, '/?days=90', paneOff, raise, quiet());
+  await auditPage(browser, 'desktop, paper panel up, dark', desktop, '/?days=90', paneOff, raise, quiet('dark'));
+  await auditPage(browser, 'desktop, paper panel up', desktop, '/saved', paneOff, raise, quiet());
+  await auditPage(browser, 'tablet, paper panel up', tablet, '/?days=90', null, raise, quiet());
+
+  const further = async (page) => {
+    await page.locator('ul[data-views] li.row').nth(2).click({ position: { x: 6, y: 6 } });
+    await page.waitForFunction(
+      () => document.querySelector('[data-preview-count]')?.textContent?.trim().startsWith('3 of'),
+      null,
+      { timeout: 6000 },
+    );
+    await page.waitForTimeout(400);
+  };
+  await auditPage(browser, 'desktop, third paper in the pane', desktop, '/?days=90', null, further, quiet());
+  await auditPage(browser, 'desktop, third paper in the pane, dark', desktop, '/?days=90', null, further, quiet('dark'));
+
+  const menu = (which) => async (page) => {
+    await page.locator('.pick summary').nth(which).click();
+    await page.waitForTimeout(250);
+  };
+  await auditPage(browser, 'desktop, window menu open', desktop, '/?days=90', null, menu(0), quiet());
+  await auditPage(browser, 'desktop, order menu open, dark', desktop, '/?days=90', null, menu(1), quiet('dark'));
+  await auditPage(browser, 'phone, order menu open', phone, '/?days=90', null, menu(1), quiet());
 }
 
 // Scout in a place of its own. The docked column is a region beside the page, audited with
@@ -536,6 +594,7 @@ try {
   await auditSavedPaper(browser);
   await auditAwareness(browser);
   await auditPhone(browser);
+  await auditSelection(browser);
   await auditScout(browser, details);
 } finally {
   await browser?.close();
