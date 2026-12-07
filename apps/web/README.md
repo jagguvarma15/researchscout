@@ -124,9 +124,10 @@ the envelope and stay with the device.
 
 `node scripts/layout-smoke.mjs` (API up, after a build) presses the controls, applies a
 preset, checks a second browser with nothing stored paints the synced layout first, and
-walks the preview pane: on with nothing stored, selecting, the keyboard, the address,
-saving from the pane, turning it off and it staying off, and titles staying links where
-there is no pane.
+walks the preview pane: on with nothing stored, a row press selecting and a name press
+opening the page, the pane's bar, the keyboard (`j` `k` `s` `e` `o`), a hovered row
+needing no request when pressed, the address, saving from the pane, turning it off and it
+staying off, and the panel a row press raises where there is no pane.
 A harness that seeds `rs-prefs` must leave `at` out: a stamped seed is sent to the local
 account and then adopted by every later run.
 
@@ -136,18 +137,53 @@ Unless it was turned off, and with the window at least 80rem wide, a list wrappe
 `src/components/SplitView.astro` narrows to a column and a pane beside it holds the
 selected paper. The wrapper is plain markup and its grid is reserved by CSS from the html
 attribute, so nothing shifts when the script arrives. Below 80rem, or with the preference
-off, the pane is `display: none` and a title is an ordinary link.
+off, the pane is `display: none` and a preview opens in a sheet over the list instead (see
+"Paper sheet" below).
+
+One rule decides what a press on a row means, in every list built on `ul[data-views]` and
+at every width: **the paper's name is a link and opens its page; a press anywhere else on
+the row or card previews it.** `src/lib/row-press.ts` is that rule - `rowPress(event)`
+answers with the row to preview, or nothing for a control inside the row (the name, Save,
+a chip, Read, Dismiss, the reading list's buttons), a modified or middle click, or the
+click that ends a text selection - and `paneShowing()` says which of the two previews the
+press belongs to. The pane's controller and the sheet both import it, so neither pulls in
+the other.
+
+Two rules at the end of `PaperRow.astro` are what make that work under a finger, and
+neither is decoration. Rows take `cursor: pointer` because Safari on a phone only delivers
+a press on plain text to a listener further up the page when the element takes the
+pointer. And the byline and the abstract carry an `:active` rule that changes nothing,
+because Chrome on a touch screen gives a tap to the nearest element that reacts to one,
+judged over the whole patch the finger covered, and stops counting a row once something
+inside it reacts: without the rule a thumb on the byline lands on the name above it or a
+chip below. `phone-smoke` taps with a thumb-sized touch to hold that.
 
 - **What the pane shows** is `src/components/PaperPreview.astro`, rendered on the server
   by the partial route `src/pages/partials/paper/[...id].astro` - so the math is typeset
   there and KaTeX stays out of client bundles. The fragment is the same for every reader
   (the save state is copied from the row) and is cached like a catalogue page.
-- **The behaviour** is `src/lib/preview-controller.ts`: a press on `a.title` selects the
-  row (`aria-current`) and loads its fragment, `j` and `k` move, Enter opens the full
-  page, Esc closes, and `?p=` in the address brings a reload back to the same paper. It is
-  imported only when the pane is on screen (`loadPreviewWhenNeeded` in
+- **The behaviour** is `src/lib/preview-controller.ts`: a row press selects the row
+  (`aria-current`) and loads its fragment, `j` and `k` move, `o` or Enter opens the full
+  page (a real press on the row's name, so the title morph and the click log follow),
+  `s` and `e` press the row's own Save and Dismiss buttons, Esc closes, and `?p=` in the
+  address brings a reload back to the same paper. Dismissing the selected paper - by key
+  or by button - moves the pane on to the next row, or the previous one at the end of the
+  list. It is imported only when the pane is on screen (`loadPreviewWhenNeeded` in
   `layout-controller.ts`), together with `src/styles/preview.css`, which styles the
   fragment - a partial response carries no stylesheet of its own.
+- **The pane's bar** (`[data-preview-bar]` in `SplitView.astro`, hidden until a paper is
+  selected) says where the selection is in the list ("3 of 20") and has previous, next
+  and close buttons, which do what `k`, `j` and Esc do. The count is kept true when rows
+  leave or return: `Telemetry.svelte` announces `rs:rows-changed` after a dismissal and
+  after its undo. The bar's rules live in `preview.css` with the rest of the pane's, so
+  they stay out of the feed's blocking stylesheet. The preview's own title is a link to
+  the paper's page; it carries no transition name, since a second name for the same
+  paper on one page would cancel the row's morph.
+- **Loading ahead.** `prefetchFragment` in `src/lib/paper-fragment.ts` fetches a fragment
+  into the cache before it is asked for: after a mouse rests on a row for 120ms, and for
+  the row beyond the one `j` or `k` just moved to. One request at a time, none when the
+  browser reports data saving, and a press on a row whose fragment is already on its way
+  waits for that request instead of starting a second.
 - **Rows give way to the pane**: a list row keeps its title, one line of authors and
   venue and one unwrapped line of keywords - the abstract and the row's own Read link go,
   since the pane has both - and the table drops to title, field, citations and save. Those
@@ -290,7 +326,9 @@ At 40rem and narrower the site is arranged for one hand. Nothing here has a serv
   has both. Cards are left alone - a reader who chose them chose the abstracts - and the
   reading list's chip line still wraps, because it carries the status buttons and tags.
   The rules are the phone tier of `PaperRow.astro`.
-- **Paper sheet.** `src/lib/paper-sheet.ts`. A title press raises the paper's fragment
+- **Paper sheet.** `src/lib/paper-sheet.ts`. Wherever a list has no pane showing beside
+  it - a phone, a window under 80rem, or Preview turned off - a row press (the rule in
+  `row-press.ts`; the name itself opens the page) raises the paper's fragment
   (`/partials/paper/<id>`, the same one the preview pane shows, fetched and cached by
   `src/lib/paper-fragment.ts`, which both share) in a dialog over the list, announced with
   the same `rs:preview-shown` event - so `library-controller.ts` adds the status, tags and
@@ -302,11 +340,16 @@ At 40rem and narrower the site is arranged for one hand. Nothing here has a serv
   hand (the button, a press outside, Escape, a pull on the grip past 96px or a flick)
   goes back one entry; arriving straight on a sheet address leaves nothing to go back to,
   so the fragment is dropped from the address instead. Focus and the scroll lock are
-  `src/lib/overlay.ts`.
-- **Loaded only by phones.** The layout's script imports `src/lib/phone-controller.ts`
-  when `(max-width: 40rem)` matches, and again if a window is narrowed into it. It is
-  imported from that script rather than hydrated as an island of its own: as a separate
-  entry it split code it shares with the layout into extra requests for every reader.
+  `src/lib/overlay.ts`. The row whose sheet is up carries `aria-current`, so closing it
+  shows where the reader was. At 40rem and narrower it is a sheet from the bottom with a
+  grip to pull; wider, the same dialog is a panel at the right edge, the full height of
+  the window, with nothing to drag (`src/styles/sheet.css`).
+- **Loaded only where it is needed.** The layout's script imports
+  `src/lib/sheet-controller.ts` when the page has a list and no pane is showing, and
+  checks again after a navigation, a change of width, the Preview switch and Scout
+  docking. It is imported from that script rather than hydrated as an island of its own:
+  as a separate entry it split code it shares with the layout into extra requests for
+  every reader. Until it arrives a row press does nothing and the name is a plain link.
 - **Styles that load with their code.** `src/lib/lazy-styles.ts`. A stylesheet imported
   the plain way from a lazily loaded module is not lazy: the build writes it into the
   HTML of every page that could reach the module. The pane's and the sheet's rules are
@@ -477,6 +520,16 @@ params (`kind`, `group`, `category`, `days` or `year`/`month`, `author`, `venue`
 filters render as removable chips. `src/lib/taxonomy.ts` is a display-only mirror of the Python
 taxonomy — the server is authoritative for filtering, so drift shows as an empty result, never
 wrong data.
+
+The window and the order are the two settings changed most, so they are also beside the feed's
+heading: two `<details data-menu>` menus, each labelled with what the list is showing, whose
+entries are plain links built by `pickHref` in `src/lib/list-picks.ts` from the list as rendered.
+"As rendered" includes anything that came from the reader's saved defaults, because an address
+that names a filter no longer gets those defaults; and a link never comes out as a bare `/`,
+which would hand the page back to them. Neither setting has a chip (a year keeps one - the menu
+does not offer years), the Filters count still includes both, and `layout-controller.ts` closes an
+open menu on a press outside, on Escape and when the other one opens. The chips share the
+toolbar's row with the quick pills.
 
 Titles and abstracts render inline LaTeX server-side (`src/lib/math.ts`, KaTeX): the raw string
 is segmented first, text segments are HTML-escaped exactly like the digest body, math segments
