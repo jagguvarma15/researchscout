@@ -26,6 +26,7 @@ import {
   PAGE_SIZE,
 } from '../lib/api';
 import { readingSummary } from '../lib/format';
+import { pickHref, sortLabel, SORTS, windowLabel, WINDOWS } from '../lib/list-picks';
 import { renderMathHTML } from '../lib/math';
 import { pageLink } from '../lib/paging';
 import { FEED_DEFAULTS_COOKIE, parseFeedDefaults } from '../lib/prefs';
@@ -142,8 +143,8 @@ for (const s of subject) {
 for (const t of topic) chips.push({ label: topicLabel(t), href: withTopic(t) });
 for (const c of category) chips.push({ label: c, href: withoutParams([['category', c]]) });
 for (const kw of keyword) chips.push({ label: kw, href: withoutParams([['keyword', kw]]) });
-// Only an explicit window gets a removable chip; the seven-day default shows in the heading.
-if (daysParam) chips.push({ label: `Last ${daysParam} days`, href: withoutParams([['days']]) });
+// The window and the order have no chip: the two menus beside the heading show them and
+// change them. A year is not a window the menu offers, so it keeps its chip.
 if (year) {
   chips.push({
     label: month ? `${year}-${month.padStart(2, '0')}` : year,
@@ -160,13 +161,22 @@ if (minCitations) {
 }
 if (revised) chips.push({ label: 'Revised', href: withoutParams([['revised']]) });
 if (onlyNew) chips.push({ label: `New since ${sinceText}`, href: withoutParams([['new']]) });
-if (sort && sort !== 'newest') {
-  chips.push({
-    label: sort === 'citations' ? 'Most cited' : 'Most active',
-    href: withoutParams([['sort']]),
-  });
-}
-const activeCount = chips.length - (q ? 1 : 0);
+// The Filters button counts what its drawer holds, which still includes the window and
+// the order even though they are no longer chips.
+const activeCount =
+  chips.length - (q ? 1 : 0) + (daysParam ? 1 : 0) + (sort && sort !== 'newest' ? 1 : 0);
+
+// The list as rendered, spelled out, for the heading's menus to change one thing in. When
+// the saved defaults shaped the page they are named here, because the address a menu
+// links to suppresses them (see FILTER_PARAMS) and has to carry what was on screen.
+const rendered = defaults
+  ? new URLSearchParams([
+      ...(defaults.sort && defaults.sort !== 'newest' ? [['sort', defaults.sort]] : []),
+      ...(defaults.days && defaults.days !== 'all' ? [['days', defaults.days]] : []),
+      ...(defaults.topic ? [['topic', defaults.topic]] : []),
+    ])
+  : new URLSearchParams(params);
+const shownSort = sort || 'newest';
 
 // Offered, never applied automatically. A bare "/" that redirected to the saved filters would
 // be a trap: pressing back lands on "/", which redirects again, so the unfiltered feed becomes
@@ -349,6 +359,18 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
         ))
       }
     </div>
+    {
+      chips.length > 0 && (
+        <div class="chips">
+          {chips.map((chip) => (
+            <a class="chip" href={chip.href}>
+              {chip.label}
+              <Icon name="lucide:x" aria-hidden="true" />
+            </a>
+          ))}
+        </div>
+      )
+    }
   </div>
   {
     savedFilters && (
@@ -360,19 +382,6 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
       </p>
     )
   }
-  {
-    chips.length > 0 && (
-      <div class="chips">
-        {chips.map((chip) => (
-          <a class="chip" href={chip.href}>
-            {chip.label}
-            <Icon name="lucide:x" aria-hidden="true" />
-          </a>
-        ))}
-      </div>
-    )
-  }
-
   {
     (nextUp || readingLine) && (
       <p class="reading-strip">
@@ -421,6 +430,53 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
           <span class="new-dot" aria-hidden="true" />
           {newCount} new since {sinceText}
         </a>
+      )
+    }
+    {/* How far back and in what order: one press each, as links, so each choice is an
+        address. The filters drawer has the same two among everything else. data-menu is
+        what lets a press outside or Escape close them (lib/layout-controller.ts). */}
+    {
+      !q && (
+        <div class="picks">
+          <details class="pick" data-menu>
+            <summary aria-label={`Window: ${windowLabel(days, year, month)}`}>
+              <Icon name="lucide:calendar-days" aria-hidden="true" />
+              <span>{windowLabel(days, year, month)}</span>
+              <Icon class="caret" name="lucide:chevron-down" aria-hidden="true" />
+            </summary>
+            <ul class="pick-menu">
+              {WINDOWS.map((option) => (
+                <li>
+                  <a
+                    href={pickHref(rendered, 'days', option.value)}
+                    aria-current={days === option.value ? 'true' : undefined}
+                  >
+                    {option.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </details>
+          <details class="pick" data-menu>
+            <summary aria-label={`Order: ${sortLabel(shownSort)}`}>
+              <Icon name="lucide:arrow-down-wide-narrow" aria-hidden="true" />
+              <span>{sortLabel(shownSort)}</span>
+              <Icon class="caret" name="lucide:chevron-down" aria-hidden="true" />
+            </summary>
+            <ul class="pick-menu">
+              {SORTS.map((option) => (
+                <li>
+                  <a
+                    href={pickHref(rendered, 'sort', option.value)}
+                    aria-current={shownSort === option.value ? 'true' : undefined}
+                  >
+                    {option.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </details>
+        </div>
       )
     }
     <ViewSwitch />
@@ -507,8 +563,9 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
 </Base>
 
 <style>
-  /* The filter row: what narrows the list. It wraps freely; the heading row below is the
-     one that must hold its line. */
+  /* The filter row: what narrows the list, and after the controls the filters that are
+     on, each a press away from off. It wraps freely; the heading row below is the one
+     that tries to hold its line. */
   .toolbar {
     display: flex;
     flex-wrap: wrap;
@@ -579,8 +636,82 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
     font-size: var(--text-sm);
     white-space: nowrap;
   }
-  .list-head :global(.view-switch) {
+  /* The window and the order, pushed to the switch's side of the row. Each is a native
+     disclosure: it opens without script, and its choices are links. */
+  .picks {
+    display: flex;
+    gap: 0.4rem;
     margin-left: auto;
+  }
+  .pick {
+    position: relative;
+  }
+  .pick summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    height: 2rem;
+    padding: 0 0.65rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-full);
+    background: var(--surface);
+    color: var(--ink);
+    font-size: 0.8125rem;
+    font-weight: var(--weight-medium);
+    white-space: nowrap;
+    cursor: pointer;
+    list-style: none;
+  }
+  .pick summary::-webkit-details-marker {
+    display: none;
+  }
+  .pick summary:hover,
+  .pick[open] summary {
+    border-color: var(--line-strong);
+    background: var(--surface-2);
+  }
+  .pick summary :global(svg) {
+    width: 0.9rem;
+    height: 0.9rem;
+    color: var(--muted);
+  }
+  .pick[open] summary :global(.caret) {
+    transform: rotate(180deg);
+  }
+  .pick-menu {
+    position: absolute;
+    top: calc(100% + 0.35rem);
+    right: 0;
+    z-index: var(--z-popover);
+    min-width: 100%;
+    margin: 0;
+    padding: 0.3rem;
+    list-style: none;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    box-shadow: var(--shadow-md);
+  }
+  .pick-menu a {
+    display: block;
+    padding: 0.4rem 0.7rem;
+    border-radius: var(--radius-sm);
+    color: var(--ink);
+    font-size: var(--text-sm);
+    white-space: nowrap;
+    text-decoration: none;
+  }
+  .pick-menu a:hover {
+    background: var(--surface-2);
+  }
+  /* The one in force: weight and a tick, never colour alone. */
+  .pick-menu a[aria-current='true'] {
+    font-weight: var(--weight-semibold);
+  }
+  .pick-menu a[aria-current='true']::after {
+    content: '\2713';
+    margin-left: 0.6rem;
+    color: var(--accent-ink);
   }
   /* What arrived since the last visit, and the way to just those. The same dot the rows
      carry, so the count and the marks read as one thing. */
@@ -620,11 +751,13 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
     width: 0.9em;
     height: 0.9em;
   }
+  /* In the filter row, after its controls. A group of its own so that many chips wrap
+     among themselves and drop under the controls together. */
   .chips {
     display: flex;
     flex-wrap: wrap;
     gap: 0.4rem;
-    margin-bottom: var(--space-4);
+    min-width: 0;
   }
   .chip {
     display: inline-flex;
@@ -719,6 +852,22 @@ const showingTo = showingFrom + (items?.length ?? 0) - 1;
     .new-since {
       order: 1;
       padding: 0.35rem 0.8rem;
+    }
+    /* The two menus take the line under the heading too, at a thumb's height, and open
+       toward the middle of the screen rather than off its edge. */
+    .picks {
+      order: 2;
+      margin-left: 0;
+    }
+    .pick summary {
+      height: 2.25rem;
+    }
+    .pick:first-child .pick-menu {
+      right: auto;
+      left: 0;
+    }
+    .pick-menu a {
+      padding: 0.6rem 0.8rem;
     }
     .kind-quick .kt {
       padding: 0.5rem 0.9rem;
