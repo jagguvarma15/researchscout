@@ -407,13 +407,13 @@ async function probeNarrowColumn(browser) {
     before.paneShown && s.attr === 'docked' && s.split === null && !s.paneShown && toggle === 'none' && marked === 0 && s.overflowX <= 0,
     JSON.stringify({ before: before.paneShown, split: s.split, paneShown: s.paneShown, toggle, marked, overflowX: s.overflowX }),
   );
-  // With no pane a title is a link again.
+  // The name is the way to the paper's page, with the pane aside as with it showing.
   await page.locator('ul[data-views] li.row a.title').first().click();
   await page.waitForURL('**/papers/**');
   await page.waitForTimeout(500);
   s = await state(page);
   record(
-    'with the pane aside a title opens the paper, and the column comes along',
+    'with the pane aside a name opens the paper, and the column comes along',
     s.path.startsWith('/papers/') && s.shown && s.messages === 4,
     JSON.stringify({ path: s.path, shown: s.shown, messages: s.messages }),
   );
@@ -501,7 +501,7 @@ async function probePhone(browser) {
   const { context, page } = await reader(browser, { width: 390, height: 844 }, { phone: true });
   await open(page, '/?days=90');
   await page
-    .waitForFunction(() => performance.getEntriesByType('resource').some((entry) => entry.name.includes('phone-controller')), null, { timeout: 8000 })
+    .waitForFunction(() => performance.getEntriesByType('resource').some((entry) => entry.name.includes('sheet-controller')), null, { timeout: 8000 })
     .catch(() => {});
   await page.waitForTimeout(400);
   await page.locator('[data-open-scout]').tap();
@@ -539,7 +539,7 @@ async function probePhone(browser) {
   record('Close puts the sheet away and unlocks the page', !s.sheet && !s.shown && !s.locked, JSON.stringify({ sheet: s.sheet, locked: s.locked }));
 
   // From the paper sheet: one sheet steps aside for the other.
-  await page.locator('ul[data-views] li.row a.title').first().tap();
+  await page.locator('ul[data-views] li.row .authors').first().tap();
   await page.waitForSelector('[data-sheet-root].open [data-ask-scout]');
   await page.waitForTimeout(350);
   await page.locator('[data-sheet-root] [data-ask-scout]').tap();
