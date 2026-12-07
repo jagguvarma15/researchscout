@@ -1,14 +1,25 @@
+<svelte:options css="injected" />
+
 <script lang="ts">
-  // The Scout half of the omnibox panel: rendering only. The conversation and the transport
-  // behind it live in lib/chat-state.svelte.ts, where they survive this component - the
-  // panel is mounted inside the omnibox's `{#if open}`, so closing it must not end a stream
-  // or lose the thread, and reopening must show both. The pure pieces (frame splitting,
-  // formatting, keyword matching) still live in src/lib; rendering is still ChatMessage's.
+  // The conversation, rendered: the thread the search field's panel shows and the one
+  // Scout's docked panel shows. The conversation and the transport behind it live in
+  // lib/chat-state.svelte.ts, where they survive this component - it is mounted inside the
+  // omnibox's `{#if open}`, so closing that must not end a stream or lose the thread, and
+  // reopening must show both. The pure pieces (frame splitting, formatting, keyword
+  // matching) still live in src/lib; rendering is still ChatMessage's.
+  //
+  // Fetched on demand, styles included. Nothing on a page shows a thread until someone has
+  // asked something, so this component and the two under it are compiled with their styles
+  // in their code (the css="injected" option above) rather than in a stylesheet every page
+  // links. lib/injected-styles.ts is what keeps those styles through a navigation.
 
   import { chat, importHit, quota, searchWeb, summarize } from '../lib/chat-state.svelte';
+  import { keepInjectedStyles } from '../lib/injected-styles';
   import ChatMessage from './ChatMessage.svelte';
 
   let { onactivity }: { onactivity: () => void } = $props();
+
+  keepInjectedStyles();
 
   $effect(() => {
     // Track streamed text plus card and web-hit arrivals so the panel keeps the newest
