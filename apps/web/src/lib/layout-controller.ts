@@ -54,6 +54,19 @@ export function loadPreviewWhenNeeded(): void {
     });
 }
 
+/** Close every open menu but the one a press landed in. True when one was closed. */
+function closeMenus(except: EventTarget | null, refocus = false): boolean {
+  let closed = false;
+  for (const menu of document.querySelectorAll<HTMLDetailsElement>('details[data-menu][open]')) {
+    if (except instanceof Node && menu.contains(except)) continue;
+    // Escape leaves the keyboard where the menu was opened from.
+    if (refocus && menu.contains(document.activeElement)) menu.querySelector('summary')?.focus();
+    menu.open = false;
+    closed = true;
+  }
+  return closed;
+}
+
 /** Bring every layout control on the page in line with the attributes on <html>. */
 export function syncLayoutControls(root: ParentNode = document): void {
   const view = currentView();
@@ -149,4 +162,12 @@ export function initLayoutController(): void {
     loadPreviewWhenNeeded();
   });
   window.matchMedia(SPLIT_WIDE).addEventListener('change', loadPreviewWhenNeeded);
+  // A small menu built on <details data-menu> (the feed heading's window and order) opens
+  // on its own; these let go of it the way a menu should - a press anywhere else, Escape.
+  document.addEventListener('click', (event) => closeMenus(event.target));
+  document.addEventListener('keydown', (event) => {
+    // Claimed when it closed something, so the same Escape does not also close the
+    // preview behind the menu.
+    if (event.key === 'Escape' && closeMenus(null, true)) event.preventDefault();
+  });
 }
