@@ -8,7 +8,13 @@
   // The panel never forces a choice. Papers matching what you typed are listed as you type,
   // and an ask row is always offered; lib/omnibox.ts only decides which of the two is
   // highlighted first, so guessing wrong costs one arrow key. The conversation itself, and
-  // the transport behind it, belong to ScoutPanel.
+  // the transport behind it, belong to ScoutPanel - whose code this component fetches the
+  // first time there is a conversation to show, since most visits never have one.
+  //
+  // The conversation can also leave this panel for a place of its own (the docked column, or
+  // the sheet on a narrow window: lib/scout-dock-state.svelte.ts). This component is the
+  // one that is always on the page, so it is also what listens for the buttons that ask for
+  // Scout from anywhere - "Ask Scout about this", the phone bar's Scout.
 
   import {
     CornerDownLeft,
@@ -21,26 +27,32 @@
   } from 'lucide-svelte';
 
   import { navigate } from 'astro:transitions/client';
+  import { onMount, tick } from 'svelte';
 
   import {
-    ask as askScout,
     chat,
     clearConversation,
     clearScope,
-    runWebSearch,
     scope,
     setScope,
     stopStreaming,
   } from '../lib/chat-state.svelte';
   import type { KeywordCount } from '../lib/chat-types';
-  import { commandHint, parseInput } from '../lib/commands';
+  import { commandHint } from '../lib/commands';
   import { matchKeywords } from '../lib/keyword-match';
   import { stripMath } from '../lib/math-text';
   import { prefersReducedMotion } from '../lib/motion';
   import { classify, createSequencer, debounce, searchUrl } from '../lib/omnibox';
   import { clickedOutside, lockBodyScroll } from '../lib/overlay';
+  import { dock, initDock, openDock } from '../lib/scout-dock-state.svelte';
+  import {
+    loadDictionary as fetchDictionary,
+    rememberSearch,
+    runScoutAction,
+    scoutAction,
+    type ScoutAction,
+  } from '../lib/scout-send';
   import ScoutMascot from './ScoutMascot.svelte';
-  import ScoutPanel from './ScoutPanel.svelte';
 
   interface PaperHit {
     id: string;
@@ -49,8 +61,7 @@
   }
 
   type Entry =
-    | { kind: 'ask'; label: string; question: string; deep?: boolean }
-    | { kind: 'web'; label: string; query: string }
+    | ScoutAction
     | { kind: 'paper'; label: string; href: string; score: number | null }
     | { kind: 'search'; label: string; href: string }
     | { kind: 'recent'; label: string; href: string }
@@ -100,32 +111,9 @@
       : [],
   );
 
-  const askEntry = $derived<Entry | null>(
-    intent === 'command'
-      ? commandEntry()
-      : trimmed
-        ? { kind: 'ask', label: `Ask Scout: "${trimmed}"`, question: trimmed }
-        : null,
-  );
-
-  function commandEntry(): Entry | null {
-    const parsed = parseInput(query);
-    if (parsed.kind === 'web' && parsed.query) {
-      return { kind: 'web', label: `Search the web for "${parsed.query}"`, query: parsed.query };
-    }
-    if (parsed.kind === 'ai' && parsed.question) {
-      return { kind: 'ask', label: `Ask the AI: "${parsed.question}"`, question: parsed.question };
-    }
-    if (parsed.kind === 'deep' && parsed.question) {
-      return {
-        kind: 'ask',
-        label: `Deep research: "${parsed.question}"`,
-        question: parsed.question,
-        deep: true,
-      };
-    }
-    return null;
-  }
+  // What the line would send to Scout: the rules are lib/scout-send.ts's, shared with the
+  // docked panel's composer so the two can never disagree about what a command means.
+  const askEntry = $derived<Entry | null>(scoutAction(query));
 
   const paperEntries = $derived<Entry[]>(
     papers.map((hit) => ({
@@ -277,13 +265,7 @@
   });
 
   async function loadDictionary() {
-    try {
-      const response = await fetch('/api/keywords');
-      if (!response.ok) return;
-      dictionary = (await response.json()).items;
-    } catch {
-      dictionary = null;
-    }
+    dictionary = await fetchDictionary();
   }
 
   /** A 401 here means signed out, which is not an error - it means there is no history. */
@@ -318,25 +300,38 @@
     }
   }
 
-  /**
-   * Remember a phrase that was actually searched for.
-   *
-   * Fired on the way out, so the list reflects searches rather than keystrokes. Not awaited:
-   * the navigation is already happening and a cache write must not be in front of it.
-   */
-  function rememberSearch(phrase: string) {
-    void fetch('/api/me/history', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ query: phrase }),
-      keepalive: true,
-    }).catch(() => undefined);
-  }
-
   // The body shows one thing at a time: the suggestion list while typing, the conversation
   // once one exists, the welcome otherwise. Stacked, the list pushed the transcript out of
   // view and the auto-scroll jumped past whichever the reader wanted.
   const listShown = $derived(Boolean(trimmed) || !chat.asked);
+
+  // Scout's own place is on screen: the conversation is there, not under this field.
+  const elsewhere = $derived(dock.sheet || (dock.docked && dock.column));
+
+  // The thread's code - the message renderer and everything it formats with - is most of
+  // what Scout weighs, and a visit that never asks anything never needs it. It is fetched
+  // the first time this panel has a conversation to show.
+  type Thread = typeof import('./ScoutPanel.svelte').default;
+  let Thread = $state.raw<Thread | null>(null);
+
+  $effect(() => {
+    if (!open || !chat.asked || elsewhere || Thread) return;
+    void import('./ScoutPanel.svelte').then((module) => {
+      Thread = module.default;
+      // The frame that opened the panel has passed; land on the latest exchange now that
+      // there is something to scroll.
+      void tick().then(scrollToLatest);
+    });
+  });
+
+  onMount(initDock);
+
+  $effect(() => {
+    // The conversation came back from the dock: open on it.
+    if (dock.reveal === 0) return;
+    inputEl?.focus();
+    show();
+  });
 
   function scrollToLatest() {
     if (body) body.scrollTop = body.scrollHeight;
@@ -401,21 +396,17 @@
   }
 
   function run(entry: Entry) {
-    if (entry.kind === 'ask') {
-      if (chat.busy) return;
+    if (entry.kind === 'ask' || entry.kind === 'web') {
+      if (!runScoutAction(entry)) return;
       query = '';
-      rememberSearch(entry.question);
-      void askScout(entry.question, intent === 'command' ? 'llm' : 'fast', dictionary, {
-        deep: entry.deep,
-      });
+      if (elsewhere) {
+        // The answer is arriving in Scout's own place; this panel would only cover it.
+        hide();
+        inputEl?.blur();
+        return;
+      }
       // The thread replaces the list on the next frame; land on the fresh question even if
       // the reader had scrolled up through the transcript.
-      requestAnimationFrame(scrollToLatest);
-    } else if (entry.kind === 'web') {
-      if (chat.busy) return;
-      query = '';
-      rememberSearch(entry.query);
-      void runWebSearch(entry.query);
       requestAnimationFrame(scrollToLatest);
     } else {
       // Searches and questions are remembered (the two branches above record theirs);
@@ -425,6 +416,13 @@
       hide();
       void navigate(entry.href);
     }
+  }
+
+  /** Move the conversation to the docked column and get this panel out of its way. */
+  function dockThread() {
+    hide();
+    inputEl?.blur();
+    openDock();
   }
 
   function onWindowKeydown(event: KeyboardEvent) {
@@ -448,11 +446,19 @@
     if (opener instanceof HTMLElement) {
       const paperId = opener.dataset.paperId;
       if (paperId) {
+        // Scout opens in its own place with the paper already pinned, so the paper stays
+        // in view beside the answer instead of under this panel.
         setScope(paperId, opener.dataset.paperTitle ?? paperId);
-        show();
-        inputEl?.focus();
+        hide();
+        openDock();
         return;
       }
+    }
+    // The phone bar's Scout button.
+    if (target?.closest('[data-open-scout]')) {
+      hide();
+      openDock();
+      return;
     }
     // Outside-ness is judged on the composed path, snapshotted at dispatch: by the time
     // the click bubbles here, choosing an entry has already cleared the query and Svelte
@@ -509,7 +515,7 @@
       role="combobox"
       aria-expanded={open}
       aria-controls="omnibox-panel"
-      aria-activedescendant={open && entries.length > 0 ? `omnibox-option-${selected}` : undefined}
+      aria-activedescendant={open && listShown && entries.length > 0 ? `omnibox-option-${selected}` : undefined}
       aria-autocomplete="list"
     />
     {#if chat.busy}
@@ -609,11 +615,20 @@
           </div>
         {/if}
 
-        {#if !trimmed && chat.asked}
+        {#if !trimmed && chat.asked && elsewhere}
+          <p class="none">The conversation is open in Scout's panel.</p>
+        {:else if !trimmed && chat.asked && Thread}
           <!-- The wrapper exists so the mode fade animates one element, not every message
                in the thread. -->
           <div class="mode">
-            <ScoutPanel onactivity={followLatest} />
+            <Thread onactivity={followLatest} />
+          </div>
+        {:else if !trimmed && chat.asked}
+          <!-- The thread's code is on its way; hold its place rather than flash empty. -->
+          <div class="loading" aria-hidden="true">
+            <span class="skeleton"></span>
+            <span class="skeleton"></span>
+            <span class="skeleton"></span>
           </div>
         {:else if !trimmed && !chat.asked}
           <div class="welcome">
@@ -637,6 +652,11 @@
           <!-- The transcript survives closing and reloading for a day, so forgetting it has
                to be a button rather than an accident; it lives here so the thread starts
                with the conversation, not a control. -->
+          {#if dock.column && !elsewhere}
+            <!-- Only where there is room for the column; on a narrower window Scout's own
+                 place is a sheet, and this panel already is the conversation. -->
+            <button type="button" class="clear" onclick={dockThread}>Dock</button>
+          {/if}
           <button type="button" class="clear" onclick={clearConversation}>Clear</button>
         {/if}
       </p>
