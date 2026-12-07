@@ -38,7 +38,8 @@ const href = `/papers/${paper.id}`;
 
 <article class="pv" data-preview-of={paper.id}>
   <p class="pv-kicker">
-    Preview
+    {/* A word of its own so the pane, whose bar already says it, can leave it out. */}
+    <span class="pv-kicker-word">Preview</span>
     {
       paper.primary_category && (
         <span class="badge badge-score" title={categoryName(paper.primary_category)}>
@@ -47,7 +48,11 @@ const href = `/papers/${paper.id}`;
       )
     }
   </p>
-  <h2 class="pv-title" set:html={renderMathHTML(paper.title)} />
+  {/* The name is the way to the paper's page here as in the rows. No transition name: the
+      row it came from carries the one for this paper, and two on a page cancel the morph. */}
+  <h2 class="pv-title">
+    <a href={href} set:html={renderMathHTML(paper.title)} />
+  </h2>
   <p class="pv-byline">
     <b>{lead.join(', ')}</b>
     {more > 0 && <span class="pv-more"> and {more} more</span>}
