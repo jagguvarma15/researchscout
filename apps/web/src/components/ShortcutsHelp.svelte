@@ -22,6 +22,9 @@
     { keys: ['Left', 'Right'], does: 'Turn pages in the PDF reader' },
     { keys: ['['], does: 'Collapse or expand the side rail' },
     { keys: ['j', 'k'], does: 'Move through the list while the preview pane is open' },
+    { keys: ['s'], does: 'Save the paper in the preview pane, or take it off the list' },
+    { keys: ['e'], does: 'Dismiss the paper in the preview pane and move to the next' },
+    { keys: ['o', 'Enter'], does: 'Open the paper in the preview pane in full' },
     { keys: ['Esc'], does: 'Close whatever is open' },
     { keys: ['?'], does: 'This sheet' },
   ];
