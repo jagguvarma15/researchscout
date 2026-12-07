@@ -9,95 +9,17 @@
 // Output: .smoke/*.png (gitignored). The API is optional - pages render their empty states
 // without it; set API_URL/API_SERVICE_TOKEN to point at a live backend for real content.
 
-import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
+import { CONVERSATION } from './chat-seed.mjs';
+
 const root = fileURLToPath(new URL('..', import.meta.url));
 const OUT = fileURLToPath(new URL('../.smoke', import.meta.url));
 const PORT = 4399;
 const BASE = `http://127.0.0.1:${PORT}`;
-
-// The transcript is scoped to its account (lib/owner.ts); the built site runs in local
-// no-auth mode, so the seed must carry the local user's tag or the restore discards it and
-// every chat screenshot quietly shows an empty thread.
-const OWNER = createHash('sha256').update('local', 'utf8').digest('base64url').slice(0, 12);
-
-// A conversation shaped exactly like lib/chat-state.svelte.ts persists it: one fast answer
-// with cards and one formatted LLM answer, so both render paths appear in the screenshots.
-const CONVERSATION = {
-  v: 2,
-  owner: OWNER,
-  savedAt: Date.now(),
-  messages: [
-    { role: 'user', text: 'attention mechanisms', phase: 'done' },
-    {
-      role: 'assistant',
-      text: '',
-      phase: 'done',
-      mode: 'fast',
-      results: [
-        {
-          id: 'arxiv:2401.00001',
-          title: 'Causal Discovery with Inverted Self-attention for Time Series',
-          published_at: '2026-07-01T00:00:00Z',
-          venue: null,
-          matches: ['attention'],
-          keywords: [
-            'causal discovery',
-            'multivariate time series',
-            'self attention',
-            'inverted attention',
-            'causal relationships',
-            'time series models',
-          ],
-          excerpt:
-            'Attention mechanisms enable models to focus on relevant data segments and are widely used in fields like NLP and computer vision.',
-          relevance: 0.7,
-        },
-        {
-          id: 'arxiv:2401.00002',
-          title: 'Efficient Long-context Attention at Scale',
-          published_at: '2026-06-15T00:00:00Z',
-          venue: 'NeurIPS',
-          matches: ['attention', 'efficiency'],
-          keywords: ['long context', 'linear attention'],
-          excerpt: null,
-          relevance: 0.55,
-        },
-      ],
-      cited: ['arxiv:2401.00001', 'arxiv:2401.00002'],
-      used: [
-        { id: 'arxiv:2401.00001', title: 'Causal Discovery with Inverted Self-attention', score: 1 },
-        { id: 'arxiv:2401.00002', title: 'Efficient Long-context Attention at Scale', score: 0.9 },
-      ],
-    },
-    { role: 'user', text: '/deep summarize the main approaches', phase: 'done' },
-    {
-      role: 'assistant',
-      phase: 'done',
-      mode: 'llm',
-      text: 'Two families dominate recent work [arxiv:2401.00001]:\n\n## Approaches\n- **Sparse attention** keeps a fixed budget per token\n- **Linear attention** replaces softmax with a kernel, like `phi(q) phi(k)`\n\n1. Pick the family by sequence length\n2. Measure against a dense baseline\n\nBoth trade recall for throughput.',
-      cited: ['arxiv:2401.00001'],
-      used: [
-        { id: 'arxiv:2401.00001', title: 'Causal Discovery with Inverted Self-attention', score: 1 },
-      ],
-      // The observability additions, so the chat shot proves the plan chips, the
-      // hallucination notice, and the provenance caption all render.
-      at: Date.now() - 60_000,
-      agentic: true,
-      plan: ['sparse attention methods', 'linear attention kernels'],
-      hallucinated: ['arxiv:9999.99999'],
-      model: 'nvidia/nemotron-3-super-120b-a12b:free',
-      promptTokens: 1450,
-      completionTokens: 220,
-      elapsedMs: 8200,
-      retrieved: 8,
-    },
-  ],
-};
 
 function startServer() {
   const child = spawn('node', ['dist/server/entry.mjs'], {
@@ -721,6 +643,111 @@ async function shootPhone(browser) {
   }
 }
 
+// Scout in a place of its own: the docked column at the two widths it lays out differently
+// (the pane steps aside at 1280 and stays at 1440), in both themes, on a page with no list,
+// and empty with a paper pinned; then the sheet a narrower window gets, on a phone and on a
+// tablet. The column's code is fetched after load, so each shot waits for the composer.
+async function shootScout(browser) {
+  async function open(viewport, { dark = false, docked = false, phone = false, seeded = true } = {}) {
+    const context = await browser.newContext({
+      viewport,
+      ...(phone ? { hasTouch: true, isMobile: true } : {}),
+    });
+    await context.addCookies([
+      { name: 'rs-setup', value: 'done', domain: '127.0.0.1', path: '/' },
+    ]);
+    await context.addInitScript(
+      ([envelope, theme, dock]) => {
+        navigator.sendBeacon = () => false;
+        if (envelope) localStorage.setItem('rs-scout-chat', JSON.stringify(envelope));
+        if (theme) localStorage.setItem('rs-theme', theme);
+        if (dock) localStorage.setItem('rs-scout-dock', '1');
+      },
+      [seeded ? CONVERSATION : null, dark ? 'dark' : null, docked],
+    );
+    await context.route('**/api/events', (route) => route.fulfill({ status: 204, body: '' }));
+    const page = await context.newPage();
+    await page.goto(`${BASE}/?days=90`, { waitUntil: 'load' });
+    await page.waitForTimeout(900);
+    return { context, page };
+  }
+  const composer = (page) =>
+    page.waitForSelector('[data-scout-dock] .sd-composer input', { state: 'visible', timeout: 8000 });
+
+  const columns = [
+    ['scout-dock-1440', { width: 1440, height: 900 }, false],
+    ['scout-dock-1440-dark', { width: 1440, height: 900 }, true],
+    ['scout-dock-1280', { width: 1280, height: 800 }, false],
+    ['scout-dock-1280-dark', { width: 1280, height: 800 }, true],
+  ];
+  for (const [name, viewport, dark] of columns) {
+    const { context, page } = await open(viewport, { dark, docked: true });
+    await composer(page);
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: `${OUT}/${name}.png` });
+    if (name === 'scout-dock-1440') {
+      // A page without a list or a pane: the column is the same and the page still fits.
+      await page.goto(`${BASE}/topics`, { waitUntil: 'load' });
+      await composer(page);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: `${OUT}/scout-dock-1440-topics.png` });
+    }
+    await context.close();
+    console.log(`captured ${name}`);
+  }
+
+  // No conversation yet, opened from a paper: the welcome and the pinned paper's band.
+  {
+    const { context, page } = await open({ width: 1440, height: 900 }, { seeded: false });
+    const ask = page.locator('[data-preview-pane] [data-ask-scout]');
+    if ((await ask.count()) > 0) {
+      await ask.click();
+      await composer(page);
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: `${OUT}/scout-dock-pinned.png` });
+      console.log('captured scout-dock-pinned');
+    } else {
+      console.log('skipped scout-dock-pinned: no paper in the preview pane');
+    }
+    await context.close();
+  }
+
+  for (const [name, dark, seeded] of [
+    ['phone-scout', false, true],
+    ['phone-scout-dark', true, true],
+    ['phone-scout-empty', false, false],
+  ]) {
+    const { context, page } = await open({ width: 390, height: 844 }, { dark, phone: true, seeded });
+    await page.locator('[data-open-scout]').tap();
+    await composer(page);
+    await page.waitForTimeout(700); // past the slide up
+    await page.screenshot({ path: `${OUT}/${name}.png` });
+    await context.close();
+    console.log(`captured ${name}`);
+  }
+
+  // Between the phone and the column there is no Dock control; the sheet is what "Ask Scout
+  // about this" on a paper raises, from the side, with that paper pinned.
+  {
+    const { context, page } = await open({ width: 900, height: 1100 });
+    const title = page.locator('ul[data-views] li.row a.title').first();
+    if ((await title.count()) === 0) {
+      console.log('skipped tablet-scout: no rows on the feed');
+      await context.close();
+      return;
+    }
+    await title.click();
+    await page.waitForSelector('[data-ask-scout]', { timeout: 8000 });
+    await page.waitForTimeout(600);
+    await page.locator('[data-ask-scout]').first().click();
+    await composer(page);
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: `${OUT}/tablet-scout.png` });
+    await context.close();
+    console.log('captured tablet-scout');
+  }
+}
+
 mkdirSync(OUT, { recursive: true });
 const server = startServer();
 try {
@@ -737,6 +764,7 @@ try {
   await shootSavedPaper(browser);
   await shootAwareness(browser);
   await shootPhone(browser);
+  await shootScout(browser);
   await shootViews(browser);
   await shootLibrary(browser);
   await browser.close();
