@@ -1,9 +1,10 @@
 ---
 // The phone's navigation: five places within reach of a thumb, fixed to the bottom edge at
 // 40rem and narrower and absent everywhere else. Feed, For you and the reading list are
-// plain links; Scout opens the search field's panel (lib/phone-controller.ts focuses the
-// field, which is what opens it); More opens the drawer that holds everything else, through
-// the same [data-open-rail] the header's menu button uses at tablet widths.
+// plain links; Scout opens Scout's sheet - the conversation and a composer, full height
+// (the search field's component listens for [data-open-scout]); More opens the drawer that
+// holds everything else, through the same [data-open-rail] the header's menu button uses
+// at tablet widths.
 //
 // Plain markup, no island: the bar is the first thing a phone reader reaches for, and it
 // should not wait on a framework to be a set of links.
