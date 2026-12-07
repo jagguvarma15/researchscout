@@ -233,7 +233,7 @@ async function probeGrouped(browser, ids) {
   );
 
   // The same control under the previewed paper.
-  await rowOf(page, second).locator('a.title').click();
+  await rowOf(page, second).click({ position: { x: 6, y: 6 } });
   await settled(() => state(page), (value) => value.pane?.for === second);
   await page.locator('[data-preview-pane] [data-library-for] [data-set-status="reading"]').click();
   const fromPane = await settled(() => state(page), (value) => value.shelves[second] === 'reading');
@@ -288,7 +288,7 @@ async function probeGrouped(browser, ids) {
       afterEdit[first]?.tags.includes('smoke extra') && edited.message === 'Saved your tags and note',
     JSON.stringify({ edited, stored: { tags: afterEdit[first]?.tags, note: afterEdit[first]?.note } }),
   );
-  await rowOf(page, first).locator('a.title').click();
+  await rowOf(page, first).click({ position: { x: 6, y: 6 } });
   const paneNote = await settled(() => state(page), (value) => value.pane?.for === first);
   record(
     'the pane shows the same tags and the whole note',
