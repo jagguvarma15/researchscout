@@ -172,7 +172,9 @@ async function probeBar(browser) {
 
   await page.evaluate(() => window.scrollTo(0, 400));
   await page.waitForTimeout(300);
-  await page.locator('[data-open-scout]').tap();
+  // The search field's own panel. (The bar's Scout button opens Scout's sheet, which
+  // scout-smoke.mjs covers.)
+  await page.locator('.site-header input[role="combobox"]').tap();
   const scout = await settled(
     () =>
       page.evaluate(() => ({
@@ -185,7 +187,7 @@ async function probeBar(browser) {
     (value) => value.panel,
   );
   record(
-    'Scout opens the search panel, with the field still on screen and the panel clear of the bar',
+    'the search field opens its panel with the field still on screen and the panel clear of the bar',
     scout.panel && scout.focused && scout.headerTop === 0 && scout.panelBottom <= scout.barTop,
     JSON.stringify(scout),
   );
