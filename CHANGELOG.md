@@ -5,6 +5,18 @@ Every release of ResearchScout, newest first.
 Generated from `apps/web/src/data/releases.ts` by `node scripts/changelog.mjs` in
 `apps/web`. Edit that file, not this one; the web tests fail when they differ.
 
+## 0.29.0 - 6 December 2026
+
+**One way to pick a paper**
+
+- A paper's name opens its page; a press anywhere else on its row or card opens the preview - in every list, in every layout, on every screen
+- Where there is no pane beside the list (Preview turned off, or a narrower window) the preview slides in as a panel from the right; on a phone it is the sheet from the bottom
+- The preview pane has a bar of its own: where you are in the list, previous, next and close
+- With a paper selected, s saves it, e dismisses it and o opens it in full; dismissing moves straight on to the next paper
+- Previews appear sooner: resting the pointer on a row fetches it, and moving with j and k fetches the one after
+- The window and the order of the feed are two small menus beside its heading, one press each
+- The filters in use sit on the toolbar's own line, so the first paper is higher on the page
+
 ## 0.28.0 - 6 December 2026
 
 **Scout beside the page**
