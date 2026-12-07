@@ -589,7 +589,7 @@ async function shootAwareness(browser) {
   }
 }
 
-// The phone's own pieces: the paper sheet a title press raises, in both themes and on the
+// The phone's own pieces: the paper sheet a press on a row raises, in both themes and on the
 // reading list where it also carries the paper's status, and the bar in dark. The feed,
 // For You and reading-list shots elsewhere in this file show the bar and the short rows at
 // rest. The phone's code is fetched after load, so each shot waits for it before pressing
@@ -611,7 +611,7 @@ async function shootPhone(browser) {
     if (theme) {
       await context.addInitScript((value) => localStorage.setItem('rs-theme', value), theme);
     }
-    // A press on a title is logged as an open; the shots leave no trace on the account.
+    // A previewed paper is logged as an open; the shots leave no trace on the account.
     await context.addInitScript(() => {
       navigator.sendBeacon = () => false;
     });
@@ -620,20 +620,20 @@ async function shootPhone(browser) {
     await page.goto(`${BASE}${path}`, { waitUntil: 'load' });
     await page
       .waitForFunction(
-        () => performance.getEntriesByType('resource').some((entry) => entry.name.includes('phone-controller')),
+        () => performance.getEntriesByType('resource').some((entry) => entry.name.includes('sheet-controller')),
         null,
         { timeout: 8000 },
       )
       .catch(() => {});
     await page.waitForTimeout(600);
     if (raised) {
-      const title = page.locator('ul[data-views] li.row a.title').nth(1);
-      if ((await title.count()) === 0) {
+      const row = page.locator('ul[data-views] li.row').nth(1);
+      if ((await row.count()) === 0) {
         console.log(`skipped ${name}: no rows on ${path}`);
         await context.close();
         continue;
       }
-      await title.click();
+      await row.click({ position: { x: 6, y: 6 } });
       await page.waitForSelector('[data-sheet-body] [data-preview-of]', { timeout: 8000 });
       await page.waitForTimeout(600); // past the slide up
     }
@@ -647,6 +647,110 @@ async function shootPhone(browser) {
 // (the pane steps aside at 1280 and stays at 1440), in both themes, on a page with no list,
 // and empty with a paper pinned; then the sheet a narrower window gets, on a phone and on a
 // tablet. The column's code is fetched after load, so each shot waits for the composer.
+// Selection: the name opens the page and the rest of a row previews, so what there is to
+// see is where a preview shows when no pane is beside the list (a panel from the right),
+// the bar at the top of the pane, and the two small menus beside the feed's heading.
+async function shootSelection(browser) {
+  const FEED = '/?days=90';
+  const open = async (viewport, { prefs = {}, theme = null, path = FEED } = {}) => {
+    const context = await browser.newContext({ viewport });
+    await context.addCookies([{ name: 'rs-setup', value: 'done', domain: '127.0.0.1', path: '/' }]);
+    await context.addInitScript(
+      ([stored, chosenTheme]) => {
+        localStorage.setItem('rs-prefs', JSON.stringify({ v: 2, ...stored }));
+        if (chosenTheme) localStorage.setItem('rs-theme', chosenTheme);
+        // A previewed paper is logged as an open; the shots leave no trace on the account.
+        navigator.sendBeacon = () => true;
+      },
+      [prefs, theme],
+    );
+    await context.route('**/api/events', (route) => route.fulfill({ status: 204, body: '' }));
+    const page = await context.newPage();
+    await page.goto(`${BASE}${path}`, { waitUntil: 'load' });
+    await page.waitForTimeout(700);
+    return { context, page };
+  };
+  const snap = async (page, context, name) => {
+    await page.screenshot({ path: `${OUT}/${name}.png`, fullPage: false });
+    await context.close();
+    console.log(`captured ${name}`);
+  };
+
+  // A row pressed where there is no pane: the preview comes in from the right.
+  for (const [name, viewport, options] of [
+    ['desktop-sheet', { width: 1440, height: 900 }, { prefs: { split: 'off' } }],
+    ['desktop-sheet-dark', { width: 1440, height: 900 }, { prefs: { split: 'off' }, theme: 'dark' }],
+    ['desktop-sheet-cards', { width: 1440, height: 900 }, { prefs: { split: 'off', view: 'cards' } }],
+    ['tablet-sheet', { width: 900, height: 1100 }, {}],
+  ]) {
+    const { context, page } = await open(viewport, options);
+    const row = page.locator('ul[data-views] li.row').nth(2);
+    if ((await row.count()) === 0) {
+      console.log(`skipped ${name}: no rows on the feed`);
+      await context.close();
+      continue;
+    }
+    await page
+      .waitForFunction(
+        () => performance.getEntriesByType('resource').some((entry) => entry.name.includes('sheet-controller')),
+        null,
+        { timeout: 8000 },
+      )
+      .catch(() => {});
+    await row.click({ position: { x: 6, y: 6 } });
+    await page.waitForSelector('[data-sheet-body] [data-preview-of]', { timeout: 8000 }).catch(() => {});
+    await page.waitForTimeout(600);
+    await snap(page, context, name);
+  }
+
+  // The pane with a paper chosen further down the list: the bar's count and its buttons.
+  {
+    const { context, page } = await open({ width: 1440, height: 900 });
+    await page.waitForSelector('[data-preview-of]', { timeout: 6000 }).catch(() => {});
+    const row = page.locator('ul[data-views] li.row').nth(3);
+    if ((await row.count()) > 0) {
+      await row.click({ position: { x: 6, y: 6 } });
+      await page.waitForTimeout(500);
+      // The pointer left on the next row's name, to show the name reading as a link.
+      await page.locator('ul[data-views] li.row a.title').nth(4).hover();
+      await page.waitForTimeout(250);
+    }
+    await page.screenshot({ path: `${OUT}/desktop-pane-bar.png`, fullPage: false });
+    // And with the paper scrolled under it: the bar stays, the text passes behind.
+    await page.evaluate(() => {
+      const pane = document.querySelector('[data-preview-pane]');
+      if (pane) pane.scrollTop = 260;
+    });
+    await page.waitForTimeout(250);
+    await snap(page, context, 'desktop-pane-bar-scrolled');
+  }
+
+  // The two menus beside the heading, each open, and a filtered feed whose chips now sit
+  // in the toolbar row.
+  for (const [name, viewport, which, options] of [
+    ['desktop-pick-window', { width: 1440, height: 900 }, 0, {}],
+    ['desktop-pick-order-1280', { width: 1280, height: 900 }, 1, {}],
+    ['desktop-pick-order-dark', { width: 1440, height: 900 }, 1, { theme: 'dark' }],
+    ['phone-pick-window', { width: 390, height: 844 }, 0, {}],
+    ['phone-pick-order', { width: 390, height: 844 }, 1, {}],
+  ]) {
+    const { context, page } = await open(viewport, options);
+    await page.locator('.pick summary').nth(which).click();
+    await page.waitForTimeout(300);
+    await snap(page, context, name);
+  }
+  for (const [name, viewport] of [
+    ['desktop-feed-chips', { width: 1440, height: 900 }],
+    ['desktop-feed-chips-1280', { width: 1280, height: 900 }],
+    ['phone-feed-chips', { width: 390, height: 844 }],
+  ]) {
+    const { context, page } = await open(viewport, {
+      path: '/?days=90&sort=citations&topic=nlp&category=cs.CL&revised=1',
+    });
+    await snap(page, context, name);
+  }
+}
+
 async function shootScout(browser) {
   async function open(viewport, { dark = false, docked = false, phone = false, seeded = true } = {}) {
     const context = await browser.newContext({
@@ -765,6 +869,7 @@ try {
   await shootAwareness(browser);
   await shootPhone(browser);
   await shootScout(browser);
+  await shootSelection(browser);
   await shootViews(browser);
   await shootLibrary(browser);
   await browser.close();
