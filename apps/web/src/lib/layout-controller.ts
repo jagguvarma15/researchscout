@@ -4,7 +4,14 @@
 // has already set, so a control is right before this module runs; what this adds is the
 // press, and the aria-pressed state a stylesheet cannot write.
 
-import { PREFS_EVENT, updatePrefs, withViewTransition, type View } from './prefs';
+import {
+  DOCK_COLUMN,
+  LAYOUT_EVENT,
+  PREFS_EVENT,
+  updatePrefs,
+  withViewTransition,
+  type View,
+} from './prefs';
 
 // The rail is a column only above this width; below it is a drawer with nothing to collapse.
 const WIDE = '(min-width: 64.01rem)';
@@ -76,6 +83,11 @@ export function setView(view: 'list' | View): void {
 }
 
 export function toggleRail(): void {
+  // Beside Scout's docked column the rail is icons because the column needs the room, not
+  // because the reader chose it: there is nothing of theirs to toggle, and reading the
+  // attribute here would quietly throw away the choice they did make.
+  const root = document.documentElement;
+  if (root.dataset.scout === 'docked' && window.matchMedia(DOCK_COLUMN).matches) return;
   updatePrefs({ rail: railCollapsed() ? null : 'collapsed' });
 }
 
@@ -122,6 +134,12 @@ export function initLayoutController(): void {
   });
   // Every change, whoever made it - a press here, a preset in the settings drawer.
   document.addEventListener(PREFS_EVENT, () => {
+    syncLayoutControls();
+    loadPreviewWhenNeeded();
+  });
+  // Scout docked or left, or the window crossed a width the docked layout turns on: the
+  // pane may have come back, and with it the need for its code.
+  document.addEventListener(LAYOUT_EVENT, () => {
     syncLayoutControls();
     loadPreviewWhenNeeded();
   });
