@@ -34,6 +34,20 @@ export const MIN_API_VERSION = '0.23.0';
 
 export const RELEASES: Release[] = [
   {
+    version: '0.28.0',
+    date: '2026-12-06',
+    title: 'Scout beside the page',
+    highlights: [
+      'A conversation with Scout can be docked: one press moves it into a panel at the right edge that stays open while you browse, with its own box for follow-ups',
+      'The page makes room for the panel instead of hiding under it: the side rail folds to icons, and on a narrower window the preview pane steps aside until Scout is undocked',
+      'Ask Scout about this, on a paper or in the preview, opens Scout with that paper already pinned',
+      'On a phone or a narrow window Scout opens as a sheet over the page; the bottom bar\'s Scout button raises it',
+      'Docking is remembered on the device, and a page that opens docked leaves the keyboard with the list',
+      'Every page is lighter again: the conversation\'s code and styles load the first time a conversation is shown',
+      'Headings inside an answer now sit one level under Scout\'s own, so a screen reader hears an outline with no gaps',
+    ],
+  },
+  {
     version: '0.27.0',
     date: '2026-12-05',
     title: 'ResearchScout on a phone',
