@@ -1,5 +1,11 @@
-// The split view's behaviour: with the preview pane showing, a press on a paper's title
-// selects the row and loads that paper into the pane instead of leaving the list.
+// The split view's behaviour: with the preview pane showing, a press on a paper's row or
+// card selects it and loads that paper into the pane. The paper's name is not part of
+// that: it is a link, and opens the paper's page (lib/row-press.ts has the rule, which the
+// sheet shares).
+//
+// Around the selection: j and k move it, s saves it, e dismisses it, o or Enter opens it
+// in full, Escape closes the preview; the bar at the top of the pane says where in the
+// list it is and has the same moves as buttons.
 //
 // Plain markup on both sides - the rows are PaperRow's, the pane is SplitView.astro's -
 // and one set of document listeners here, the same shape as the save and layout
@@ -7,24 +13,33 @@
 // wide enough (see loadPreviewWhenNeeded in layout-controller.ts), so it costs a reader
 // who never uses it nothing.
 //
-// What goes into the pane is the paper's fragment (lib/paper-fragment.ts, which the phone's
-// sheet shares): HTML this site's own server rendered, escaped there like any page.
+// What goes into the pane is the paper's fragment (lib/paper-fragment.ts, which the sheet
+// shares): HTML this site's own server rendered, escaped there like any page.
 
 import previewStyles from '../styles/preview.css?inline';
 
-import { logEvent } from './events';
 import { adoptStyles } from './lazy-styles';
 import { PREVIEW_SHOWN, ROWS_CHANGED } from './list-events';
-import { markOpened } from './opened';
-import { adornFragment, clearFragments, failureNote, fetchFragment, heldFragment } from './paper-fragment';
+import { notePreviewed } from './opened';
+import {
+  adornFragment,
+  clearFragments,
+  failureNote,
+  fetchFragment,
+  fragmentOnItsWay,
+  heldFragment,
+  prefetchFragment,
+} from './paper-fragment';
 import { LAYOUT_EVENT, PREFS_EVENT } from './prefs';
+import { paneShowing, ROWS, rowPress } from './row-press';
 
-// Below this the pane is not shown and titles are ordinary links again.
+// Below this the pane is not shown and a row press raises the sheet instead.
 const WIDE = '(min-width: 80rem)';
-const ROWS = 'ul[data-views] li[data-paper-id]';
 const PARAM = 'p';
 // A fetch faster than this never shows the dimmed state.
 const BUSY_AFTER_MS = 160;
+// How long the pointer rests on a row before its paper is fetched ahead of a press.
+const HOVER_MS = 120;
 
 let started = false;
 let current: string | null = null;
@@ -32,8 +47,8 @@ let inflight: AbortController | null = null;
 let busyTimer: ReturnType<typeof setTimeout> | undefined;
 // What the pane held before anything was selected, to put back when the preview closes.
 let emptyState: Element | null = null;
-// Set while Enter replays a press on the selected title, so that press navigates.
-let opening = false;
+let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+let hovered: string | null = null;
 
 function pane(): HTMLElement | null {
   return document.querySelector<HTMLElement>('[data-preview-pane]');
@@ -45,11 +60,7 @@ function body(): HTMLElement | null {
 
 /** True when the pane is on screen: the preference, the width and a list that has one. */
 export function previewActive(): boolean {
-  return (
-    document.documentElement.dataset.split === 'on' &&
-    window.matchMedia(WIDE).matches &&
-    pane() !== null
-  );
+  return paneShowing();
 }
 
 // Rows a reader cannot see are not rows to select: one a script hid (the reading list hides
@@ -78,6 +89,22 @@ function mark(id: string | null): void {
     if (row.dataset.paperId === id) row.setAttribute('aria-current', 'true');
     else row.removeAttribute('aria-current');
   }
+}
+
+/** The bar at the top of the pane: where the selection is in the list, and whether it can move. */
+function updateBar(): void {
+  const bar = document.querySelector<HTMLElement>('[data-preview-bar]');
+  if (!bar) return;
+  const list = rows();
+  const at = current === null ? -1 : list.findIndex((row) => row.dataset.paperId === current);
+  bar.hidden = at === -1;
+  if (at === -1) return;
+  const count = bar.querySelector('[data-preview-count]');
+  if (count) count.textContent = `${at + 1} of ${list.length}`;
+  // aria-disabled, not disabled: a button that goes inert under the reader's finger drops
+  // the keyboard's focus on the body.
+  bar.querySelector('[data-preview-prev]')?.setAttribute('aria-disabled', String(at === 0));
+  bar.querySelector('[data-preview-next]')?.setAttribute('aria-disabled', String(at === list.length - 1));
 }
 
 function setBusy(busy: boolean): void {
@@ -131,9 +158,18 @@ export async function selectPaper(id: string, options: SelectOptions = {}): Prom
   inflight?.abort();
   current = id;
   mark(id);
+  updateBar();
   if (options.url) setUrl(id);
   if (options.scroll) rowFor(id)?.scrollIntoView({ block: 'nearest' });
 
+  // Fetched ahead while the pointer rested on the row: wait for that request rather than
+  // sending the same one again.
+  const coming = fragmentOnItsWay(id);
+  if (coming !== undefined && heldFragment(id) === undefined) {
+    setBusy(true);
+    await coming;
+    if (current !== id) return;
+  }
   const held = heldFragment(id);
   if (held !== undefined) {
     setBusy(false);
@@ -167,6 +203,7 @@ export function clearPreview(options: { url?: boolean } = {}): void {
   inflight = null;
   current = null;
   mark(null);
+  updateBar();
   setBusy(false);
   if (options.url) setUrl(null);
   const target = body();
@@ -182,20 +219,34 @@ function move(step: 1 | -1): void {
   const next = at === -1 ? (step === 1 ? 0 : list.length - 1) : at + step;
   const row = list[Math.min(Math.max(next, 0), list.length - 1)];
   const id = row?.dataset.paperId;
-  if (!id || id === current) return;
-  // Reading a paper in the pane is opening it. A press on a title is logged by the page's
-  // own telemetry like any other click; a keyboard move has no click to log, so it is
-  // recorded here - and only on a page that tracks opens, which a signed-out one does not.
-  if (markOpened(row)) {
-    const rank = Number(row.dataset.rank);
-    logEvent({
-      event: 'click',
-      paper_id: id,
-      rank: row.dataset.rank !== undefined && Number.isInteger(rank) ? rank : undefined,
-      surface: 'preview',
-    });
-  }
+  if (!row || !id || id === current) return;
+  notePreviewed(row, id);
   void selectPaper(id, { url: true, scroll: true });
+  // The one after it in the same direction is the likeliest next stop.
+  const beyond = list[list.indexOf(row) + step]?.dataset.paperId;
+  if (beyond) prefetchFragment(beyond);
+}
+
+/** Open the selected paper's page, as a press on its name does. */
+function openSelected(): void {
+  if (current === null) return;
+  const link = rowFor(current)?.querySelector<HTMLAnchorElement>('a.title');
+  // A real press on the link, so the router, the title morph and the click beacon all
+  // behave as they do for a pointer.
+  if (link) link.click();
+  else window.location.assign(`/papers/${current}`);
+}
+
+/**
+ * The selected row is leaving the list (dismissed): move on to the one after it, or the
+ * one before at the end of the list, so working down a list never empties the pane.
+ */
+function moveOnFrom(row: HTMLElement): void {
+  const list = rows();
+  const at = list.indexOf(row);
+  const next = (list[at + 1] ?? list[at - 1])?.dataset.paperId;
+  if (next) void selectPaper(next, { url: true });
+  else clearPreview({ url: true });
 }
 
 /** Bring the pane in line with the page: on arrival, on a toggle, on a resize. */
@@ -203,6 +254,7 @@ function sync(): void {
   if (!previewActive()) {
     current = null;
     mark(null);
+    updateBar();
     return;
   }
   // Already showing a paper that is still in the list: a preference change elsewhere
@@ -225,7 +277,12 @@ function sync(): void {
  * the preview is left alone.
  */
 function onRowsChanged(): void {
-  if (!previewActive() || current === null || rowFor(current)) return;
+  if (!previewActive()) return;
+  if (current === null || rowFor(current)) {
+    // The selection kept its row, but its place in the list may have moved.
+    updateBar();
+    return;
+  }
   const first = rows()[0]?.dataset.paperId;
   if (first) void selectPaper(first, { url: true });
   else clearPreview({ url: true });
@@ -257,25 +314,38 @@ function overlayOpen(): boolean {
 }
 
 function onClick(event: MouseEvent): void {
-  if (opening || !previewActive()) return;
-  // A modified or middle click means "open this somewhere else"; let it.
-  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
-    return;
-  }
+  if (!previewActive()) return;
   const target = event.target instanceof Element ? event.target : null;
-  const row = target?.closest<HTMLElement>(ROWS);
-  if (!row) return;
-  if (target?.closest('[data-dismiss]')) {
-    // The row is about to leave the list; do not go on previewing it.
-    if (row.dataset.paperId === current) clearPreview({ url: true });
+  if (!target) return;
+  const tool = target.closest<HTMLElement>('[data-preview-prev], [data-preview-next], [data-preview-close]');
+  if (tool) {
+    if (tool.getAttribute('aria-disabled') === 'true') return;
+    if (tool.hasAttribute('data-preview-close')) clearPreview({ url: true });
+    else move(tool.hasAttribute('data-preview-next') ? 1 : -1);
     return;
   }
-  if (!target?.closest('a.title')) return;
-  const id = row.dataset.paperId;
-  if (!id) return;
-  // Before the client router sees it: this press selects, it does not navigate.
-  event.preventDefault();
-  void selectPaper(id, { url: true });
+  const dismissed = target.closest('[data-dismiss]')?.closest<HTMLElement>(ROWS);
+  if (dismissed) {
+    // Runs before the page's own listener takes the row out, while its place is known.
+    if (dismissed.dataset.paperId === current) moveOnFrom(dismissed);
+    return;
+  }
+  const press = rowPress(event);
+  if (!press || press.id === current) return;
+  notePreviewed(press.row, press.id);
+  void selectPaper(press.id, { url: true });
+}
+
+function onPointerOver(event: PointerEvent): void {
+  // A finger does not hover; what it rests on it is about to press.
+  if (event.pointerType !== 'mouse' || !previewActive()) return;
+  const target = event.target instanceof Element ? event.target : null;
+  const id = target?.closest<HTMLElement>(ROWS)?.dataset.paperId ?? null;
+  if (id === hovered) return;
+  hovered = id;
+  clearTimeout(hoverTimer);
+  if (id === null || id === current) return;
+  hoverTimer = setTimeout(() => prefetchFragment(id), HOVER_MS);
 }
 
 function onKeydown(event: KeyboardEvent): void {
@@ -292,23 +362,21 @@ function onKeydown(event: KeyboardEvent): void {
     return;
   }
   // Enter on a focused link or button is that control's own; anywhere else it opens the
-  // selected paper in full.
-  if (event.key === 'Enter' && !(event.target instanceof Element && event.target.closest('a, button, summary'))) {
+  // selected paper in full, as o does everywhere.
+  const onControl = event.target instanceof Element && event.target.closest('a, button, summary') !== null;
+  if (event.key === 'o' || (event.key === 'Enter' && !onControl)) {
     event.preventDefault();
-    const link = rowFor(current)?.querySelector<HTMLAnchorElement>('a.title');
-    if (!link) {
-      window.location.assign(`/papers/${current}`);
-      return;
-    }
-    // A real press on the link, so the router, the title morph and the click beacon all
-    // behave as they do for a pointer - with this module standing aside for it.
-    opening = true;
-    try {
-      link.click();
-    } finally {
-      opening = false;
-    }
+    openSelected();
+    return;
   }
+  // Save and dismiss press the row's own buttons, so everything that follows a pointer's
+  // press - the request, the toast, the undo notice - follows the key too.
+  const own = event.key === 's' ? 'button[data-save]' : event.key === 'e' ? '[data-dismiss]' : null;
+  if (own === null) return;
+  const button = rowFor(current)?.querySelector<HTMLElement>(own);
+  if (!button) return;
+  event.preventDefault();
+  button.click();
 }
 
 /** Start the controller. Safe to call more than once; only the first call does anything. */
@@ -316,9 +384,10 @@ export function initPreviewController(): void {
   if (started) return;
   started = true;
   adoptStyles('preview', previewStyles);
-  // Capture, so the press is claimed before the client router's own listener runs.
+  // Capture, so a Dismiss press is seen before the page's own listener takes the row out.
   document.addEventListener('click', onClick, { capture: true });
   document.addEventListener('keydown', onKeydown);
+  document.addEventListener('pointerover', onPointerOver);
   document.addEventListener('astro:page-load', onPageLoad);
   document.addEventListener(PREFS_EVENT, sync);
   // Scout's docked column takes the pane's place on a window too narrow for both.
@@ -335,7 +404,8 @@ export function resetPreviewController(): void {
   inflight = null;
   current = null;
   emptyState = null;
-  opening = false;
+  hovered = null;
   clearFragments();
   clearTimeout(busyTimer);
+  clearTimeout(hoverTimer);
 }
