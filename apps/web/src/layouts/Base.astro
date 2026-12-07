@@ -28,33 +28,18 @@ import { ownerTag } from '../lib/owner';
 import { accountPrefsAttribute } from '../lib/prefs';
 import { THEME_SCRIPT } from '../lib/theme-script.js';
 
-// CSS anchors. Astro's client build deletes the styles of Svelte components that never
-// render during SSR - the chat thread is `{#if open}` behind the omnibox, so ScoutPanel,
-// ChatMessage, and WebHitCard shipped to production with no styles at all
-// (withastro/astro#9093; the fix in #16823 has not reached the 7.x line as of 7.2.0, and a
-// bare import is not enough - the pruning keys on rendered-ness). The invisible server-only
-// render at the end of body keeps their CSS in the build; it hydrates nothing and costs a
-// few hundred hidden bytes. scripts/verify-styles.mjs fails the build if any of these ever
-// goes missing again; drop all of this when the upstream fix ships.
+// CSS anchor. Astro's client build deletes the styles of Svelte components that never
+// render during SSR (withastro/astro#9093; the fix in #16823 has not reached the 7.x line
+// as of 7.2.0, and a bare import is not enough - the pruning keys on rendered-ness).
+// AvatarArt is the one component here with that shape: it renders inside AvatarMenu only
+// for a signed-in account that picked one. The invisible server-only render at the end of
+// body keeps its CSS in the build; it hydrates nothing and costs a few hidden bytes.
+// scripts/verify-styles.mjs fails the build if it ever goes missing; drop this when the
+// upstream fix ships.
+//
+// The chat thread used to be anchored here too. It is fetched on demand now and carries
+// its styles in its code (see ScoutPanel.svelte), so no page pays for them up front.
 import AvatarArt from '../components/AvatarArt.svelte';
-import ChatMessage from '../components/ChatMessage.svelte';
-import ScoutPanel from '../components/ScoutPanel.svelte';
-import WebHitCard from '../components/WebHitCard.svelte';
-import type { Message, WebHit } from '../lib/chat-types';
-
-const anchorMessage: Message = { role: 'user', text: 'anchor', phase: 'done' };
-const anchorHit: WebHit = {
-  provider: 'arxiv',
-  title: 'anchor',
-  authors: [],
-  year: null,
-  snippet: '',
-  arxiv_id: null,
-  url: null,
-  already_known: false,
-  paper_id: null,
-};
-const noop = () => {};
 
 interface Props {
   title?: string;
@@ -143,10 +128,10 @@ const webSha = process.env.VERCEL_GIT_COMMIT_SHA ?? null;
       initPrefsSync();
       initErrorReporting();
 
-      // What only a phone needs - the bottom bar's Scout button and the paper sheet - is
-      // fetched only at a phone's width, and from here rather than as an island of its
-      // own: code it shares with this script is then already on the page, where a separate
-      // entry would have split it into extra requests for every reader.
+      // What only a phone needs - the paper sheet - is fetched only at a phone's width, and
+      // from here rather than as an island of its own: code it shares with this script is
+      // then already on the page, where a separate entry would have split it into extra
+      // requests for every reader.
       const phone = window.matchMedia('(max-width: 40rem)');
       const phoneKit = () => {
         if (phone.matches) void import('../lib/phone-controller').then((kit) => kit.initPhoneController());
@@ -237,9 +222,22 @@ const webSha = process.env.VERCEL_GIT_COMMIT_SHA ?? null;
         </p>
       </div>
     </footer>
-    {/* The phone's navigation: plain markup, hidden above 40rem by its own styles. The
-        code behind its Scout button is fetched at that width by the script in the head. */}
+    {/* The phone's navigation: plain markup, hidden above 40rem by its own styles. */}
     <BottomNav current={Astro.url.pathname} />
+    {/* Scout's own place: a column at the right edge when docked, a sheet over the page on
+        a narrow window. Empty until asked for - the search field's code fetches the panel
+        and mounts it here (lib/scout-dock.ts) - and kept across navigations so a
+        conversation in it is still there, and still streaming, on the next page. Named and
+        unanimated like the header and the rail, for the same reason: it does not move. */}
+    <aside
+      class="scout-dock"
+      aria-label="Scout"
+      data-scout-dock
+      transition:persist="scout-dock"
+      transition:name="scout-dock"
+      transition:animate="none"
+    >
+    </aside>
     {termsOutstanding && account && <TermsGate client:load version={account.terms_required} />}
     {/* Direct children of body, outside every transition:name wrapper - a name creates a
         stacking context that would trap these fixed overlays under later siblings. */}
@@ -248,26 +246,16 @@ const webSha = process.env.VERCEL_GIT_COMMIT_SHA ?? null;
         of their triggers, which it then repeats. */}
     <SettingsDrawer client:ondemand="[data-open-settings]" />
     <ShortcutsHelp client:ondemand="[data-open-shortcuts]" />
-    {/* The CSS anchors from the frontmatter: server-rendered, hidden, never hydrated.
-        AvatarArt joins them because it renders inside AvatarMenu only for signed-in
-        accounts that picked one - exactly the sometimes-never-SSR'd shape the pruning
-        bug eats, and its styles must live in this shared chunk for every page's header.
-        The other five verify-styles sentinels (Omnibox, SideRail, SettingsDrawer,
-        ShortcutsHelp here; AvatarPicker on the profile page) need no anchor: each is
-        unconditionally invoked on every render of its page, which is the same guarantee.
-        Anchoring an always-rendered island would only double its markup and its ARIA
-        ids. If one of them ever moves behind a condition, add it here that day. */}
+    {/* The CSS anchor from the frontmatter: server-rendered, hidden, never hydrated.
+        AvatarArt renders inside AvatarMenu only for signed-in accounts that picked one -
+        exactly the sometimes-never-SSR'd shape the pruning bug eats, and its styles must
+        live in this shared chunk for every page's header. The other verify-styles
+        sentinels (Omnibox, SideRail, SettingsDrawer, ShortcutsHelp here; AvatarPicker on
+        the profile page) need no anchor: each is unconditionally invoked on every render
+        of its page, which is the same guarantee. Anchoring an always-rendered island would
+        only double its markup and its ARIA ids. If one of them ever moves behind a
+        condition, add it here that day. */}
     <div hidden aria-hidden="true">
-      <ScoutPanel onactivity={noop} />
-      <ChatMessage
-        message={anchorMessage}
-        busy={false}
-        last={false}
-        onsummarize={noop}
-        onwebsearch={noop}
-        onimport={noop}
-      />
-      <WebHitCard hit={anchorHit} onimport={noop} />
       <AvatarArt slug="captain" />
     </div>
   </body>
@@ -288,10 +276,12 @@ const webSha = process.env.VERCEL_GIT_COMMIT_SHA ?? null;
     font-size: var(--text-sm);
     font-weight: 550;
     text-decoration: none;
-    box-shadow: var(--shadow-md);
     transform: translateY(calc(-100% - 2rem));
   }
+  /* The shadow belongs to the link once it is on screen: parked, its blur reached back
+     down over the top edge and showed as a smudge on any light surface there. */
   .skip-link:focus-visible {
+    box-shadow: var(--shadow-md);
     transform: none;
   }
   .site-header {
@@ -391,10 +381,11 @@ const webSha = process.env.VERCEL_GIT_COMMIT_SHA ?? null;
     padding-bottom: 4rem;
   }
   /* Content and footer both reserve the rail, which is fixed and overlays the right edge
-     of the page from the header down. */
+     of the page from the header down - and Scout's column beside it when Scout is docked
+     (--scout-dock is zero otherwise). */
   main,
   .site-footer .container {
-    padding-right: calc(var(--gutter) + var(--rail-width));
+    padding-right: calc(var(--gutter) + var(--rail-width) + var(--scout-dock));
   }
   /* Focused width: the reader's choice of a centered reading column instead of the wide,
      left-anchored page. The column is centered in the space beside the rail - the padding
@@ -402,10 +393,13 @@ const webSha = process.env.VERCEL_GIT_COMMIT_SHA ?? null;
      the gutter - so it stays put when the rail collapses and re-centers when it does. */
   :global(html[data-width='focused']) main,
   :global(html[data-width='focused']) .site-footer .container {
-    --focus-pad: max(var(--gutter), calc((100% - var(--rail-width) - var(--focus-width)) / 2));
+    --focus-pad: max(
+      var(--gutter),
+      calc((100% - var(--rail-width) - var(--scout-dock) - var(--focus-width)) / 2)
+    );
     max-width: none;
     padding-left: var(--focus-pad);
-    padding-right: calc(var(--focus-pad) + var(--rail-width));
+    padding-right: calc(var(--focus-pad) + var(--rail-width) + var(--scout-dock));
   }
   .site-footer {
     border-top: 1px solid var(--line);
