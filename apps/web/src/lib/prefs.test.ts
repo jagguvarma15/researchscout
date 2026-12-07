@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  DOCK_COLUMN,
+  DOCK_ROOMY,
+  LAYOUT_EVENT,
   PREFS_EVENT,
   accountPrefsAttribute,
   applyPrefAttributes,
@@ -9,6 +12,7 @@ import {
   parseFeedDefaults,
   readEnvelope,
   readPrefs,
+  relayout,
   serializeFeedDefaults,
   themeChoice,
   updatePrefs,
@@ -42,6 +46,7 @@ beforeEach(() => {
     'data-rail',
     'data-split',
     'data-opened',
+    'data-scout',
   ]) {
     document.documentElement.removeAttribute(name);
   }
@@ -84,6 +89,80 @@ describe('readPrefs', () => {
   it.each(['not json', '"a string"', '[]', 'null'])('survives %s', (raw) => {
     localStorage.setItem('rs-prefs', raw);
     expect(readPrefs()).toEqual({});
+  });
+});
+
+describe('a docked Scout', () => {
+  // The window, by which of the two widths it has reached.
+  function windowWith(column: boolean, roomy: boolean) {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn().mockImplementation((query: string) => ({
+        matches: query === DOCK_COLUMN ? column : query === DOCK_ROOMY ? roomy : false,
+        addEventListener: vi.fn(),
+      }))
+    );
+  }
+  const root = document.documentElement;
+
+  it('folds the rail and keeps the pane where there is room for all of it', () => {
+    windowWith(true, true);
+    root.dataset.scout = 'docked';
+    applyPrefAttributes({});
+    expect(root.getAttribute('data-rail')).toBe('collapsed');
+    expect(root.getAttribute('data-split')).toBe('on');
+  });
+
+  it('takes the pane too on a window that only fits the column', () => {
+    windowWith(true, false);
+    root.dataset.scout = 'docked';
+    applyPrefAttributes({});
+    expect(root.getAttribute('data-rail')).toBe('collapsed');
+    expect(root.hasAttribute('data-split')).toBe(false);
+  });
+
+  it('changes nothing below the column width, where Scout is a sheet', () => {
+    windowWith(false, false);
+    root.dataset.scout = 'docked';
+    applyPrefAttributes({});
+    expect(root.hasAttribute('data-rail')).toBe(false);
+    expect(root.getAttribute('data-split')).toBe('on');
+  });
+
+  it('never turns on a pane the reader turned off', () => {
+    windowWith(true, true);
+    root.dataset.scout = 'docked';
+    applyPrefAttributes({ split: 'off' });
+    expect(root.hasAttribute('data-split')).toBe(false);
+  });
+
+  it('is derived, not stored: undocking gives the reader their own layout back', () => {
+    windowWith(true, false);
+    localStorage.setItem('rs-prefs', JSON.stringify({ v: 2, accent: 'ocean' }));
+    root.dataset.scout = 'docked';
+    relayout();
+    expect(root.getAttribute('data-rail')).toBe('collapsed');
+    expect(readPrefs()).toEqual({ accent: 'ocean' });
+
+    delete root.dataset.scout;
+    relayout();
+    expect(root.hasAttribute('data-rail')).toBe(false);
+    expect(root.getAttribute('data-split')).toBe('on');
+    expect(readPrefs()).toEqual({ accent: 'ocean' });
+  });
+
+  it('tells the layout it changed without announcing a preference change', () => {
+    windowWith(true, true);
+    const layout = vi.fn();
+    const prefs = vi.fn();
+    document.addEventListener(LAYOUT_EVENT, layout);
+    document.addEventListener(PREFS_EVENT, prefs);
+    relayout();
+    document.removeEventListener(LAYOUT_EVENT, layout);
+    document.removeEventListener(PREFS_EVENT, prefs);
+    expect(layout).toHaveBeenCalledTimes(1);
+    // A preference change is what syncs to the account; docking is not one.
+    expect(prefs).not.toHaveBeenCalled();
   });
 });
 
