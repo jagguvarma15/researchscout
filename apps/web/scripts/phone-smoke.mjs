@@ -1,5 +1,5 @@
 // Probe the phone experience against the built site: the bottom bar, the short rows, and
-// the paper sheet a title press raises - how it opens, every way it closes, and what Back,
+// the paper sheet a press on a row raises - how it opens, every way it closes, and what Back,
 // Forward and a reload do with it. All of it is behaviour, so none shows in a screenshot.
 //
 // Run after `pnpm build`, with the API up:
@@ -83,10 +83,10 @@ async function phone(browser, viewport = PHONE) {
 
 async function open(page, path) {
   await page.goto(`${BASE}${path}`, { waitUntil: 'load' });
-  // The phone's own code is fetched after load, at this width only.
+  // The sheet's code is fetched after load, where there is a list and no pane beside it.
   await page
     .waitForFunction(
-      () => performance.getEntriesByType('resource').some((entry) => entry.name.includes('phone-controller')),
+      () => performance.getEntriesByType('resource').some((entry) => entry.name.includes('sheet-controller')),
       null,
       { timeout: 8000 },
     )
@@ -123,6 +123,11 @@ const sheet = (page) =>
   });
 
 const rowTitle = (page, index) => page.locator('ul[data-views] li.row a.title').nth(index);
+// A tap on a row that is on nothing but the row: the line of who wrote it, which is plain
+// text. (A tap aimed at a row's corner is no test of anything - a touch has a width, and
+// the browser gives one that straddles two rows to whichever it likes.)
+const rowTap = (page, index) =>
+  page.locator('ul[data-views] li.row').nth(index).locator('.authors').tap();
 const rowId = (page, index) =>
   page.locator('ul[data-views] li.row').nth(index).getAttribute('data-paper-id');
 
@@ -221,10 +226,10 @@ async function probeBar(browser) {
     pad: getComputedStyle(document.body).paddingBottom,
     fetched: performance
       .getEntriesByType('resource')
-      .filter((entry) => /phone-controller|paper-sheet/.test(entry.name)).length,
+      .filter((entry) => /sheet-controller|paper-sheet/.test(entry.name)).length,
   }));
   record(
-    'a wide window has no bar, no room reserved for one, and does not load the phone code',
+    'a wide window with its pane showing has no bar, no room reserved for one, and does not load the sheet',
     desktop.bar === 'none' && desktop.pad === '0px' && desktop.fetched === 0,
     JSON.stringify(desktop),
   );
@@ -272,16 +277,58 @@ async function probeRows(browser) {
   await cards.context.close();
 }
 
+// A finger, not a pointer. Chrome on a touch screen gives a tap to the nearest thing that
+// reacts to one, measured from the whole patch of glass the finger covered; a row whose
+// plain parts did not count would lose every such tap to the name above the byline or a
+// chip below it. The touch here is as wide as a thumb and centred on the byline.
+async function probeFinger(browser) {
+  const { context, page } = await phone(browser);
+  await open(page, '/');
+  const cdp = await context.newCDPSession(page);
+  const finger = async (x, y) => {
+    const point = { x: Math.round(x), y: Math.round(y), radiusX: 20, radiusY: 20, force: 1 };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  const seen = [];
+  for (const index of [0, 1, 2]) {
+    const row = page.locator('ul[data-views] li.row').nth(index);
+    const id = await row.getAttribute('data-paper-id');
+    const box = await row.locator('.authors').boundingBox();
+    await finger(box.x + Math.min(box.width / 2, 100), box.y + box.height / 2);
+    const up = await settled(() => sheet(page), (value) => value.up && value.paper === id, 3000);
+    seen.push({ id, up: up.up, paper: up.paper, path: up.path });
+    if (up.up) {
+      await page.goBack();
+      await settled(() => sheet(page), (value) => !value.up);
+      await page.waitForTimeout(350);
+    } else if (up.path !== '/') {
+      await open(page, '/');
+    }
+  }
+  record(
+    'a thumb on a row\'s byline raises that row\'s sheet: not the name above it, not a chip below',
+    seen.every((entry) => entry.up && entry.paper === entry.id && entry.path === '/'),
+    JSON.stringify(seen),
+  );
+  const title = await rowTitle(page, 1).boundingBox();
+  const named = await rowId(page, 1);
+  await finger(title.x + Math.min(title.width / 2, 100), title.y + title.height / 2);
+  await page.waitForURL(`**/papers/${named}`, { timeout: 8000 }).catch(() => {});
+  record('a thumb on the name opens the paper\'s page', new URL(page.url()).pathname === `/papers/${named}`, page.url());
+  await context.close();
+}
+
 async function probeSheet(browser) {
   const { context, page } = await phone(browser);
   await open(page, '/');
   await page.evaluate(() => window.scrollTo(0, 300));
   await page.waitForTimeout(400);
   const id = await rowId(page, 3);
-  await rowTitle(page, 3).tap();
+  await rowTap(page, 3);
   const up = await settled(() => sheet(page), (value) => value.paper !== null);
   record(
-    'a title tap raises that paper in a sheet without leaving or reloading the list',
+    'a tap on a row raises that paper in a sheet without leaving or reloading the list',
     up.up && up.paper === id && up.path === '/' && up.swaps === 0 && up.scrollY === 300 && up.hash === `#paper=${id}`,
     JSON.stringify(up),
   );
@@ -331,13 +378,13 @@ async function probeSheet(browser) {
     JSON.stringify(closed),
   );
 
-  await rowTitle(page, 1).tap();
+  await rowTap(page, 1);
   await settled(() => sheet(page), (value) => value.paper !== null);
   await page.touchscreen.tap(195, 30);
   const outside = await settled(() => sheet(page), (value) => !value.up);
   record('a tap outside closes it', !outside.up, JSON.stringify({ up: outside.up, hash: outside.hash }));
 
-  await rowTitle(page, 1).tap();
+  await rowTap(page, 1);
   await settled(() => sheet(page), (value) => value.paper !== null);
   await page.waitForTimeout(350);
   const grip = await page.locator('[data-sheet-grip]').boundingBox();
@@ -374,7 +421,7 @@ async function probeSheet(browser) {
   );
 
   const second = await rowId(page, 2);
-  await rowTitle(page, 2).tap();
+  await rowTap(page, 2);
   await settled(() => sheet(page), (value) => value.paper !== null);
   await page.reload({ waitUntil: 'load' });
   const reloaded = await settled(() => sheet(page), (value) => value.paper !== null, 8000);
@@ -398,6 +445,20 @@ async function probeSheet(browser) {
   await page.keyboard.press('Escape');
   const escaped = await settled(() => sheet(page), (value) => !value.up);
   record('Escape closes it', !escaped.up && !escaped.locked, JSON.stringify({ up: escaped.up }));
+
+  // The name is not the row: it is the link to the paper's page, on a phone as anywhere.
+  const named = await rowId(page, 0);
+  await rowTitle(page, 0).tap();
+  await page.waitForURL(`**/papers/${named}`, { timeout: 8000 }).catch(() => {});
+  const landed = await page.evaluate(() => ({
+    path: decodeURIComponent(location.pathname),
+    sheet: Boolean(document.querySelector('[data-sheet-root].open')),
+  }));
+  record(
+    'a tap on a paper\'s name opens its page, not the sheet',
+    landed.path === `/papers/${named}` && !landed.sheet,
+    JSON.stringify(landed),
+  );
   await context.close();
 }
 
@@ -414,7 +475,7 @@ async function probeOtherLists(browser) {
       continue;
     }
     const id = await rowId(page, 0);
-    await rowTitle(page, 0).tap();
+    await rowTap(page, 0);
     const up = await settled(() => sheet(page), (value) => value.paper !== null);
     const fit = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     record(`the sheet works on ${name}`, up.up && up.paper === id && up.swaps === 0 && fit === 0, JSON.stringify({ up: up.up, paper: up.paper, fit }));
@@ -428,7 +489,7 @@ async function probeOtherLists(browser) {
     await context.close();
     return;
   }
-  await rowTitle(page, 0).tap();
+  await rowTap(page, 0);
   await settled(() => sheet(page), (value) => value.paper !== null);
   const library = await settled(
     () =>
@@ -458,6 +519,7 @@ try {
   await probeBar(browser);
   await probeRows(browser);
   await probeSheet(browser);
+  await probeFinger(browser);
   await probeOtherLists(browser);
 } catch (error) {
   record('probe run', false, error instanceof Error ? error.message : String(error));
