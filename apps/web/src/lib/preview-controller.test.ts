@@ -2,6 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import { flushEvents } from './events';
 import { PREVIEW_SHOWN, ROWS_CHANGED } from './list-events';
+import { LAYOUT_EVENT } from './prefs';
 import {
   clearPreview,
   initPreviewController,
@@ -555,5 +556,41 @@ describe('reading in the pane counts as opening', () => {
     flushEvents();
     expect(document.querySelector('li.opened')).toBeNull();
     expect(beacons()).toBe(0);
+  });
+});
+
+describe('beside a docked Scout', () => {
+  it('lets go of its row when the layout takes the pane away, and picks one again after', async () => {
+    await arrive();
+    expect(shown()).toBe(IDS[0]);
+    expect(currentRow()?.dataset.paperId).toBe(IDS[0]);
+
+    // Scout docked on a window with no room for both: the layout drops the pane.
+    document.documentElement.removeAttribute('data-split');
+    document.dispatchEvent(new Event(LAYOUT_EVENT));
+    await settle();
+    expect(previewActive()).toBe(false);
+    expect(currentRow()).toBeNull();
+
+    // Undocked: the pane is back and must not sit there empty-handed.
+    document.documentElement.setAttribute('data-split', 'on');
+    document.dispatchEvent(new Event(LAYOUT_EVENT));
+    await settle();
+    expect(previewActive()).toBe(true);
+    expect(currentRow()?.dataset.paperId).toBe(IDS[0]);
+    expect(shown()).toBe(IDS[0]);
+  });
+
+  it('leaves a paper already showing alone when the layout changes around it', async () => {
+    await arrive();
+    key(document.body, 'j');
+    await settle();
+    expect(shown()).toBe(IDS[1]);
+    const fetched = fetchMock.mock.calls.length;
+
+    document.dispatchEvent(new Event(LAYOUT_EVENT));
+    await settle();
+    expect(shown()).toBe(IDS[1]);
+    expect(fetchMock.mock.calls.length).toBe(fetched);
   });
 });
