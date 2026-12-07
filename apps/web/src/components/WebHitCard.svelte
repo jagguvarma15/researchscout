@@ -1,3 +1,5 @@
+<svelte:options css="injected" />
+
 <script lang="ts">
   // One web search result with its import state machine. state is the imports-map value
   // for this hit: undefined (idle), 'busy', 'error', or the created paper id.
