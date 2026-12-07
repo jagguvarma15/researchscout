@@ -70,7 +70,9 @@ Three rules keep the numbers where they are:
 - **Styles travel with what uses them.** The KaTeX stylesheet is imported by the files
   that render math, not by the layout, so a page without math does not block on it. The
   layout preloads the Inter latin face, and the Newsreader face on pages that pass
-  `serif`.
+  `serif`. Panels that are fetched later bring their rules with them: as text adopted by
+  the document (`lib/lazy-styles.ts`) or compiled into the component (see the Scout
+  section).
 
 `node scripts/hydration-smoke.mjs` (API up, after a build) presses each deferred panel
 before its code has arrived and checks it still opens once, that the panels wake on their
@@ -274,9 +276,10 @@ logged; switches the treatment off; and drives the card through choosing, saving
 At 40rem and narrower the site is arranged for one hand. Nothing here has a server half.
 
 - **Bottom bar.** `src/components/BottomNav.astro`, plain markup in the layout and
-  `display: none` above 40rem: Feed, For you and Reading list are links, Scout focuses the
-  search field (which is what opens its panel), and More carries the same `data-open-rail`
-  as the header's menu button, so it opens the drawer with everything else. The header
+  `display: none` above 40rem: Feed, For you and Reading list are links, Scout raises
+  Scout's sheet (`data-open-scout`; see the next section), and More carries the same
+  `data-open-rail` as the header's menu button, so it opens the drawer with everything
+  else. The header
   drops its own menu button at this width. `--bottom-bar` (`src/styles/global.css`) is the
   room the bar takes, home indicator included, and `0px` wherever there is no bar: the
   body's bottom padding, the reading-list toast and the search panel's height all add it
@@ -318,6 +321,66 @@ At 40rem and narrower the site is arranged for one hand. Nothing here has a serv
 and the sheet: every way it opens and closes, Back, Forward, a reload, the full page and
 back, each list that can raise one, and that a wide window fetches none of it. It reads
 only; beacons are answered by the probe.
+
+## Scout: the search field, the dock and the sheet
+
+Scout has one conversation (`src/lib/chat-state.svelte.ts`) and two places that can show
+it. Nothing here has a server half.
+
+- **Under the search field**, where it has always been (`Omnibox.svelte`). Pressing
+  anywhere else closes the panel; the conversation stays.
+- **In a place of its own** (`ScoutDock.svelte`), which is one of two things by width.
+  At 80rem and wider it is a column docked at the right edge under the header: not a
+  dialog, no focus trap, no scroll lock, because the page beside it staying usable is the
+  point. Below that it is a sheet over the page - from the side on a tablet, full height
+  from the bottom on a phone - and behaves as every other sheet does (`lib/overlay.ts`).
+
+`src/lib/scout-dock-state.svelte.ts` decides which. **Dock** in the search panel's foot
+(shown where there is room for the column), `[data-ask-scout]` on a paper and
+`[data-open-scout]` in the bottom bar all call `openDock()`; Undock puts the conversation
+back under the search field and opens it there. The choice of the column is kept on the
+device (`rs-scout-dock` in localStorage, beside the theme and not in the preferences
+envelope, since it is about this window). The sheet is never remembered.
+
+- **The page makes room.** The pre-paint script reads the stored choice and sets
+  `html[data-scout='docked']`; `global.css` turns that into `--scout-dock: 26rem` at 80rem
+  and up, and the main column, the footer and the rail's position all add the variable.
+  While docked the rail is drawn collapsed, and below 90rem the preview pane is taken out
+  (`data-split` removed) because a list, a pane and the column do not fit. Both are
+  derived on every apply and never written to `rs-prefs`, so undocking gives back
+  exactly the reader's own layout; `theme-script.js` and `applyPrefAttributes` hold the
+  same rule and `theme-twin.test.ts` compares them across the widths. `relayout()` in
+  `prefs.ts` re-applies and fires `rs:layoutchange`, which the layout and preview
+  controllers follow - not the preferences event, which would sync to the account.
+- **It survives navigation.** The layout renders one empty `aside[data-scout-dock]` with
+  `transition:persist`; the column is mounted into it by hand (`src/lib/scout-dock.ts`)
+  and the router carries the element, the mounted component and its scroll position from
+  page to page.
+- **One set of rules for a typed line.** `src/lib/scout-send.ts`: a plain line is the
+  quick answer, `/ai` asks the model, `/deep` researches in steps, `/web` searches the web,
+  and an unfinished command sends nothing. The search field and the column's composer
+  both go through it.
+- **Loaded when shown.** The thread (`ScoutPanel`, `ChatMessage`, `WebHitCard`) is
+  imported the first time a conversation is on screen, by whichever place shows it first;
+  the column's own component and styles (`styles/scout-dock.css?inline`, adopted like the
+  pane's) come with the first `openDock()` or with a page that opens docked. A page with
+  no conversation fetches none of it.
+- **Styles compiled into the code.** The three thread components carry
+  `<svelte:options css="injected" />`. They are never in the page as it arrives, and
+  Astro leaves the scoped CSS of a component it never server-rendered out of the build
+  (withastro/astro#9093); the earlier answer was to render hidden copies in the layout,
+  which put their rules in every page's blocking CSS, and importing them lazily on top of
+  that made the build link a second copy. Injected, the rules arrive with the component
+  and Svelte appends a `<style>` to the head on mount. The router's head swap would drop
+  those on the next navigation, so `src/lib/injected-styles.ts` remembers them before a
+  swap and puts back the ones that went missing. `verify-styles` checks these rules are
+  in a script and in no stylesheet.
+
+`node scripts/scout-smoke.mjs` (API up, after a build) walks it: docking and what the
+layout does at 1440 and 1280, a narrowed and widened window, navigation and a reload with
+the column open, the thread's styles after a swap, the pinned paper, Undock and Close, the
+tablet and phone sheets, and that nothing of Scout's is fetched by a page that never opens
+it. The chat endpoint is answered by the probe, so no question reaches a model.
 
 ## Paper versions
 
