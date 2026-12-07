@@ -9,7 +9,10 @@
 // Plain markup, no island. The grid is reserved by CSS from the html attribute, so the
 // page does not shift when the script arrives; lib/preview-controller.ts - loaded only
 // when the split view is actually showing - handles selection and fills the pane with the
-// fragment /partials/paper/ renders.
+// fragment /partials/paper/ renders. The bar at the top of the pane is the controller's
+// too: hidden until a paper is in the pane, then it says where in the list that paper is
+// and moves or closes the selection.
+import { Icon } from 'astro-icon/components';
 ---
 
 <div class="split">
@@ -20,6 +23,21 @@
     {/* Present and empty from the start so the announcement of a newly shown paper is
         heard: a live region has to exist before its text changes. */}
     <p class="pane-status" role="status" data-preview-status></p>
+    <div class="pane-bar" data-preview-bar hidden>
+      <span class="pane-where">
+        Preview
+        <span class="pane-count" data-preview-count></span>
+      </span>
+      <button type="button" data-preview-prev aria-label="Previous paper" title="Previous paper (k)">
+        <Icon name="lucide:chevron-up" aria-hidden="true" />
+      </button>
+      <button type="button" data-preview-next aria-label="Next paper" title="Next paper (j)">
+        <Icon name="lucide:chevron-down" aria-hidden="true" />
+      </button>
+      <button type="button" data-preview-close aria-label="Close preview" title="Close preview (Esc)">
+        <Icon name="lucide:x" aria-hidden="true" />
+      </button>
+    </div>
     <div class="pane-body" data-preview-body>
       {/* What the pane shows until the first paper arrives - it always opens on the first
           row, so its resting text would only flash. The controller's first fill replaces
@@ -42,7 +60,11 @@
         <p class="pane-keys">
           <kbd>j</kbd><kbd>k</kbd> move
           <span aria-hidden="true">·</span>
-          <kbd>Enter</kbd> open
+          <kbd>s</kbd> save
+          <span aria-hidden="true">·</span>
+          <kbd>e</kbd> dismiss
+          <span aria-hidden="true">·</span>
+          <kbd>o</kbd> open
           <span aria-hidden="true">·</span>
           <kbd>Esc</kbd> close preview
         </p>
@@ -89,6 +111,8 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
+  /* The bar's own rules are in styles/preview.css, which arrives with the controller that
+     shows it: until then it is hidden by its attribute and needs none. */
   .pane-body {
     transition: opacity var(--dur-fast) var(--ease-out);
   }
