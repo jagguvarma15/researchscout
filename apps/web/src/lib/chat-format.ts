@@ -4,7 +4,8 @@
 //
 // Supported markdown, matching what the local models actually emit: **bold**, *italic*,
 // single-line `code` spans, ``` fenced blocks, `- `/`* `/`1. ` lists, and `##` headings
-// (every level flattens to h4 - the panel has one heading size). Markdown links are NOT
+// (every level flattens to h3 - one heading size, one step under the "Scout" heading of
+// the docked panel, so the outline never skips a level). Markdown links are NOT
 // supported - a raw [text](url) stays escaped literal text, which closes the URL
 // injection door. Citations [scheme:id] become paper links ONLY when the id is in
 // validIds (the server-confirmed used set). That gate is load-bearing for safety: the
@@ -96,7 +97,7 @@ export function renderAnswerHtml(text: string, validIds: Set<string>): string {
     } else if (heading) {
       flushPara();
       flushList();
-      out.push(`<h4>${inline(heading[1])}</h4>`);
+      out.push(`<h3>${inline(heading[1])}</h3>`);
     } else {
       flushList();
       para.push(inline(line));
