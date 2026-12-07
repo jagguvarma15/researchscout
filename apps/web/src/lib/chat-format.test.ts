@@ -83,9 +83,9 @@ describe('renderAnswerHtml', () => {
     expect(renderAnswerHtml('*aside*', IDS)).toBe('<p><em>aside</em></p>');
   });
 
-  it('flattens heading levels to h4', () => {
-    expect(renderAnswerHtml('## Findings\ntext', IDS)).toBe('<h4>Findings</h4><p>text</p>');
-    expect(renderAnswerHtml('### Sub', IDS)).toBe('<h4>Sub</h4>');
+  it('flattens heading levels to h3', () => {
+    expect(renderAnswerHtml('## Findings\ntext', IDS)).toBe('<h3>Findings</h3><p>text</p>');
+    expect(renderAnswerHtml('### Sub', IDS)).toBe('<h3>Sub</h3>');
   });
 
   it('renders fenced blocks with their content escaped and unenriched', () => {
@@ -106,7 +106,7 @@ describe('renderAnswerHtml', () => {
       '<ul><li>&lt;img src=x onerror=alert(1)&gt;</li></ul>',
     );
     expect(renderAnswerHtml('## <script>x</script>', IDS)).toBe(
-      '<h4>&lt;script&gt;x&lt;/script&gt;</h4>',
+      '<h3>&lt;script&gt;x&lt;/script&gt;</h3>',
     );
   });
 });
