@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { initLayoutController, syncLayoutControls } from './layout-controller';
-import { readPrefs, updatePrefs } from './prefs';
+import { LAYOUT_EVENT, readPrefs, relayout, updatePrefs } from './prefs';
 
 // The same storage dodge prefs.test.ts documents: Node defines a throwing localStorage.
 let store: Map<string, string>;
@@ -164,5 +164,50 @@ describe('syncLayoutControls', () => {
     syncLayoutControls();
     expect(pressed().table).toBe('true');
     expect(document.querySelector('[data-toggle-rail]')?.getAttribute('aria-pressed')).toBe('true');
+  });
+});
+
+describe('beside a docked Scout', () => {
+  afterEach(() => {
+    document.documentElement.removeAttribute('data-scout');
+    relayout();
+  });
+
+  it('the rail is icons without the reader having chosen it, so its toggle does nothing', () => {
+    document.documentElement.setAttribute('data-scout', 'docked');
+    relayout();
+    expect(document.documentElement.dataset.rail).toBe('collapsed');
+    key(document.body, { key: '[' });
+    document.querySelector<HTMLElement>('[data-toggle-rail]')?.click();
+    // Neither press stored a preference, in either direction.
+    expect(readPrefs().rail).toBeUndefined();
+    expect(document.documentElement.dataset.rail).toBe('collapsed');
+  });
+
+  it('a choice the reader made before docking is still theirs after', () => {
+    updatePrefs({ rail: 'collapsed' });
+    document.documentElement.setAttribute('data-scout', 'docked');
+    relayout();
+    key(document.body, { key: '[' });
+    expect(readPrefs().rail).toBe('collapsed');
+    document.documentElement.removeAttribute('data-scout');
+    relayout();
+    expect(document.documentElement.dataset.rail).toBe('collapsed');
+    key(document.body, { key: '[' });
+    expect(readPrefs().rail).toBeUndefined();
+  });
+
+  it('the controls follow a layout change nobody stored', () => {
+    const rail = document.querySelector<HTMLElement>('[data-toggle-rail]');
+    expect(rail?.getAttribute('aria-pressed')).toBe('false');
+    document.documentElement.setAttribute('data-scout', 'docked');
+    relayout();
+    expect(rail?.getAttribute('aria-pressed')).toBe('true');
+    document.documentElement.removeAttribute('data-scout');
+    document.dispatchEvent(new CustomEvent(LAYOUT_EVENT));
+    // The attribute has not been re-applied yet; the control reads what is painted.
+    expect(rail?.getAttribute('aria-pressed')).toBe('true');
+    relayout();
+    expect(rail?.getAttribute('aria-pressed')).toBe('false');
   });
 });
