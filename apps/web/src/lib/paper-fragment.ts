@@ -1,6 +1,6 @@
 // One paper as a piece of markup, for wherever it is shown without leaving the list: the
 // preview pane beside the list on a wide window (lib/preview-controller.ts) and the sheet
-// over it on a phone (lib/paper-sheet.ts).
+// over it where there is no pane (lib/paper-sheet.ts).
 //
 // The markup is HTML this site's own server rendered for the paper (/partials/paper/<id>),
 // with titles and abstracts escaped there like on any page. It is the same for every
@@ -40,6 +40,37 @@ export async function fetchFragment(id: string, signal: AbortSignal): Promise<st
   return response.ok || response.status === 404 ? html : null;
 }
 
+// At most one request ahead of the reader at a time: a pointer crossing a list rests on
+// many rows, and the paper it stops on is the only one worth having early.
+let ahead: { id: string; done: Promise<void>; controller: AbortController } | null = null;
+
+function savesData(): boolean {
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+  return connection?.saveData === true;
+}
+
+/**
+ * Fetch a paper's fragment before it is asked for, so that showing it takes no request.
+ * Does nothing for a paper already held, while another is on its way, or for a reader who
+ * asked their browser to save data. Failures are silent: the real request will say so.
+ */
+export function prefetchFragment(id: string): void {
+  if (cache.has(id) || ahead !== null || savesData()) return;
+  const controller = new AbortController();
+  const done = fetchFragment(id, controller.signal)
+    .then(() => undefined)
+    .catch(() => undefined)
+    .finally(() => {
+      if (ahead?.controller === controller) ahead = null;
+    });
+  ahead = { id, done, controller };
+}
+
+/** The request already on its way for this paper, if there is one, to wait on instead of repeating. */
+export function fragmentOnItsWay(id: string): Promise<void> | undefined {
+  return ahead?.id === id ? ahead.done : undefined;
+}
+
 /** Bring a fragment just put into `target` in line with the row it was opened from. */
 export function adornFragment(target: HTMLElement, row: HTMLElement | null): void {
   const rowSave = row?.querySelector<HTMLButtonElement>('button[data-save]');
@@ -74,4 +105,6 @@ export function failureNote(id: string): HTMLElement {
 /** Forget every fragment. For tests, which share one module. */
 export function clearFragments(): void {
   cache.clear();
+  ahead?.controller.abort();
+  ahead = null;
 }
