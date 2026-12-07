@@ -242,7 +242,8 @@
   .rail {
     position: fixed;
     top: var(--nav-height, calc(3.75rem + env(safe-area-inset-top)));
-    right: 0;
+    /* The right edge, or beside Scout's column when Scout is docked there. */
+    right: var(--scout-dock, 0px);
     bottom: 0;
     /* Under the header, which floats the omnibox panel out of its own stacking context. */
     z-index: var(--z-rail, 12);
@@ -395,6 +396,14 @@
     }
     :global(html[data-rail='collapsed']) .rail .collapse :global(svg) {
       transform: scaleX(-1);
+    }
+  }
+  /* Beside Scout's docked column the rail is the icon strip whatever the reader chose
+     (the layout sets the same attribute), so the control that would expand it goes: it
+     comes back, with their choice, when Scout leaves. */
+  @media (min-width: 80rem) {
+    :global(html[data-scout='docked']) .rail .collapse {
+      display: none;
     }
   }
 
