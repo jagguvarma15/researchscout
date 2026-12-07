@@ -38,9 +38,12 @@ const BUDGETS = {
   // only when the pane is on screen. The number is not the same everywhere: CI's Node
   // compresses the same build to a few dozen bytes more than a newer one does, so a local
   // run that prints 50.0 and passes can fail there. Keep a hundred bytes clear (--verbose
-  // lists the files to add up). It stands at 49.8: what the footer says about a build left
-  // the chunk the rail loads (lib/release-skew.ts) to make that room.
-  eagerJs: 50,
+  // lists the files to add up). What the footer says about a build left the chunk the rail
+  // loads (lib/release-skew.ts) to make room at 50. Lowered from 50 to 49 when the
+  // conversation thread left the search field's chunk: it is fetched the first time a
+  // conversation is shown, by the field or by Scout's docked panel, and the page measures
+  // 48.2 with the dock's state and send rules added.
+  eagerJs: 49,
   // Measured 22.7 on the feed (layout + math + the feed's own), 10.5 on a page without
   // math. Raised from 22 when the feed gained its cards and table arrangements and the
   // split view: those are chosen before first paint, so their rules have to be in the
@@ -58,8 +61,13 @@ const BUDGETS = {
   // "a sheet that loads with the pane" above had never been true: the build wrote that
   // sheet into each page's HTML as an inline block, which this number does not count.
   // It, and the phone sheet's, now travel inside their modules (lib/lazy-styles.ts), and
-  // verify-styles.mjs fails if either turns up in a page again. The feed measures 25.0.
-  blockingCss: 25.5,
+  // verify-styles.mjs fails if either turns up in a page again. Lowered from 25.5 to 24.5
+  // when the thread's rules (the messages, the result cards, the web hits) left the sheet:
+  // those components are never in the page as it arrives, so their styles are compiled
+  // into their code (css="injected") instead of anchored into every page's CSS. The
+  // docked column's own layout rules are here - it is laid out before first paint - and
+  // the feed measures 24.0.
+  blockingCss: 24.5,
   // Omnibox, theme toggle, rail - plus the terms dialog for a reader who still owes it.
   eagerIslands: 4,
 };
