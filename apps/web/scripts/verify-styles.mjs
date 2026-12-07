@@ -2,12 +2,15 @@
 //
 // Astro's client build prunes the styles of Svelte components that never render during SSR
 // (withastro/astro#9093) - which is how the whole chat surface shipped unstyled while
-// `astro build` exited 0. Base.astro carries hidden render anchors as the workaround; this
+// `astro build` exited 0. Base.astro carries a hidden render anchor as the workaround; this
 // check is what turns a regression - an anchor removed, the bug recurring upstream, a new
 // island child forgotten - into a red build instead of an unstyled production page.
 //
 // Sentinels are one distinctive scoped selector per component: present means the component's
 // whole style block was extracted somewhere.
+//
+// The chat thread is checked the other way round (INJECTED below): its components carry
+// their styles in their code, so their rules must be in a script and in no stylesheet.
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -16,9 +19,6 @@ import { join } from 'node:path';
 const dir = fileURLToPath(new URL('../dist/client/_astro', import.meta.url));
 
 const SENTINELS = [
-  ['ScoutPanel', '.thread.svelte-'],
-  ['ChatMessage', '.msg.svelte-'],
-  ['WebHitCard', '.webhit.svelte-'],
   ['SideRail', '.rail.svelte-'],
   ['Omnibox', '.field.svelte-'],
   ['SettingsDrawer', '.prefs-panel.svelte-'],
@@ -67,6 +67,7 @@ if (!css.includes('.setup .setup-foot')) {
 const LAZY = [
   ['styles/preview.css', '.pv-abstract{'],
   ['styles/sheet.css', '.sheet-handle{'],
+  ['styles/scout-dock.css', '.sd-composer{'],
 ];
 const serverDir = fileURLToPath(new URL('../dist/server/', import.meta.url));
 const rendered = [];
@@ -89,6 +90,31 @@ if (leaked.length > 0) {
   process.exit(1);
 }
 
+// Components compiled with css="injected": fetched on demand, styles inside their code.
+// Two ways to get this wrong, both silent. The option dropped from a component, and its
+// rules go back into a stylesheet every page links (or, with no anchor any more, into no
+// build at all). Or the rules in neither place, and the thread renders bare.
+const INJECTED = [
+  ['ScoutPanel', '.thread.svelte-'],
+  ['ChatMessage', '.msg.svelte-'],
+  ['WebHitCard', '.webhit.svelte-'],
+];
+let scripts = '';
+for (const name of readdirSync(dir)) {
+  if (name.endsWith('.js')) scripts += readFileSync(join(dir, name), 'utf8');
+}
+const inSheet = INJECTED.filter(([, selector]) => css.includes(selector));
+const notInCode = INJECTED.filter(([, selector]) => !scripts.includes(selector));
+if (inSheet.length > 0 || notInCode.length > 0) {
+  for (const [component] of inSheet) {
+    console.error(`verify-styles: ${component} styles are in a page stylesheet - it lost css="injected".`);
+  }
+  for (const [component] of notInCode) {
+    console.error(`verify-styles: ${component} styles are in no client script - the thread would render bare.`);
+  }
+  process.exit(1);
+}
+
 const missing = SENTINELS.filter(([, selector]) => !css.includes(selector));
 if (missing.length > 0) {
   console.error(
@@ -101,4 +127,7 @@ if (missing.length > 0) {
   console.error('See the CSS-anchor comment in src/layouts/Base.astro.');
   process.exit(1);
 }
-console.log(`verify-styles: all ${SENTINELS.length} component sentinels present in ${files} CSS file(s).`);
+console.log(
+  `verify-styles: all ${SENTINELS.length} component sentinels present in ${files} CSS file(s); ` +
+    `${INJECTED.length} on-demand components carry their styles in code.`,
+);
