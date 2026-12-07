@@ -1,6 +1,6 @@
 // The one inline script on the site: it applies every appearance and layout preference
 // before first paint - theme, accent, type size, density, motion, feed view, width, rail,
-// the preview pane, the opened-paper treatment -
+// the preview pane, the opened-paper treatment, Scout's docked column -
 // so there is no flash of the wrong look or a list that re-flows into a table, and it
 // keeps two promises across client-router navigations: the preferences survive
 // the swap, and a slow navigation shows a progress bar. It lives here as a string rather
@@ -76,6 +76,18 @@ export const THEME_SCRIPT = `
         // departure, and the attribute the stylesheets read names the pane being there.
         set('split', pick(prefs.split, ['off']) ? null : 'on');
         set('opened', pick(prefs.opened, ['off']));
+        // Scout docked beside the page is a choice kept on this device. The room for it
+        // is reserved here so the page does not re-flow when its code arrives: the rail is
+        // icons, and on a window too narrow for three columns the preview pane steps aside.
+        let docked = false;
+        try {
+          docked = localStorage.getItem('rs-scout-dock') === '1';
+        } catch {}
+        set('scout', docked ? 'docked' : null);
+        if (docked && window.matchMedia('(min-width: 80rem)').matches) {
+          set('rail', 'collapsed');
+          if (!window.matchMedia('(min-width: 90rem)').matches) set('split', null);
+        }
       };
       applyPrefs();
       // The client router replaces every attribute on <html> and the head's metas during
