@@ -211,3 +211,50 @@ describe('beside a docked Scout', () => {
     expect(rail?.getAttribute('aria-pressed')).toBe('false');
   });
 });
+
+describe('a small menu built on a disclosure', () => {
+  const MENUS = `
+    <details data-menu id="window"><summary>Last 7 days</summary><a href="/?days=30">Last 30 days</a></details>
+    <details data-menu id="order"><summary>Newest</summary><a href="/?sort=citations">Most cited</a></details>
+    <details id="plain"><summary>Not a menu</summary><p>Text</p></details>
+    <p id="elsewhere">Elsewhere</p>`;
+  const open = (id: string) => (document.getElementById(id) as HTMLDetailsElement).open;
+
+  beforeEach(() => {
+    document.body.innerHTML = MENUS;
+    for (const menu of document.querySelectorAll('details')) menu.open = true;
+  });
+
+  it('closes on a press anywhere else, and leaves other disclosures alone', () => {
+    document.getElementById('elsewhere')?.click();
+    expect(open('window')).toBe(false);
+    expect(open('order')).toBe(false);
+    expect(open('plain')).toBe(true);
+  });
+
+  it('stays open for a press inside it, while the other one closes', () => {
+    const link = document.querySelector('#order a') as HTMLElement;
+    link.addEventListener('click', (event) => event.preventDefault(), { once: true });
+    link.click();
+    expect(open('order')).toBe(true);
+    expect(open('window')).toBe(false);
+  });
+
+  it('closes on Escape, claims the key and hands focus back to where it was opened', () => {
+    const link = document.querySelector('#order a') as HTMLElement;
+    link.focus();
+    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    link.dispatchEvent(event);
+    expect(open('order')).toBe(false);
+    expect(open('window')).toBe(false);
+    expect(event.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(document.querySelector('#order summary'));
+  });
+
+  it('leaves Escape to whatever else wants it when no menu is open', () => {
+    for (const menu of document.querySelectorAll('details')) menu.open = false;
+    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    document.body.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+  });
+});
