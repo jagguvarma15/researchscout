@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PREVIEW_SHOWN } from './list-events';
+import { LAYOUT_EVENT } from './prefs';
 import { clearFragments } from './paper-fragment';
 import {
   closeSheet,
@@ -11,7 +12,10 @@ import {
   sheetPaper,
 } from './paper-sheet';
 
+// The two widths that matter: a phone's (the sheet rises from the bottom and can be
+// dragged) and one wide enough for the pane (which takes the sheet's place when it shows).
 let phone = true;
+let wide = false;
 let fetchMock: ReturnType<typeof vi.fn>;
 const pushed: string[] = [];
 
@@ -22,7 +26,11 @@ function row(id: string, saved = false): string {
     <li class="row" data-paper-id="${id}">
       <a class="title" href="/papers/${id}">Title of ${id}</a>
       <button data-save="${id}" aria-pressed="${saved}" aria-label="${saved ? 'Remove from reading list' : 'Save to reading list'}"></button>
-      <p class="tags"><span class="sig"><span class="val">0.42</span></span></p>
+      <p class="tags">
+        <span class="sig"><span class="val">0.42</span></span>
+        <a class="kw" href="/?keyword=attention">attention</a>
+      </p>
+      <p class="abstract">Abstract of ${id}</p>
     </li>`;
 }
 
@@ -76,10 +84,25 @@ const title = (id: string) =>
     (link) => link.getAttribute('href') === `/papers/${id}`,
   ) as HTMLAnchorElement;
 
+const rowOf = (id: string) => title(id).closest('li') as HTMLElement;
+
+/** A part of the row that is nothing but the row: where a press means "preview this". */
+const card = (id: string) => rowOf(id).querySelector('.abstract') as HTMLElement;
+
+/** Put a preview pane on the page and turn it on, as a wide window with Preview on has. */
+function showPane(): void {
+  wide = true;
+  document.documentElement.dataset.split = 'on';
+  document.body.insertAdjacentHTML('beforeend', '<aside data-preview-pane></aside>');
+}
+
 function stubMatchMedia() {
   vi.stubGlobal(
     'matchMedia',
-    vi.fn().mockImplementation(() => ({ matches: phone, addEventListener: vi.fn() })),
+    vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes('max-width') ? phone : wide,
+      addEventListener: vi.fn(),
+    })),
   );
 }
 
@@ -97,6 +120,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   phone = true;
+  wide = false;
   stubMatchMedia();
   pushed.length = 0;
   fetchMock = vi.fn().mockImplementation((url: string) => {
@@ -114,41 +138,46 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   delete document.documentElement.dataset.motion;
+  delete document.documentElement.dataset.split;
 });
 
 describe('where the sheet applies', () => {
-  it('needs a phone-width window and a list on the page', async () => {
+  it('needs a list on the page and no pane showing beside it, at any width', async () => {
     await arrive();
     expect(sheetActive()).toBe(true);
     phone = false;
+    expect(sheetActive()).toBe(true);
+    wide = true;
+    expect(sheetActive()).toBe(true);
+    showPane();
     expect(sheetActive()).toBe(false);
-    phone = true;
+    // Preview turned off: the pane is on the page but not showing.
+    delete document.documentElement.dataset.split;
+    expect(sheetActive()).toBe(true);
     document.querySelector('ul[data-views]')?.remove();
     expect(sheetActive()).toBe(false);
   });
 
-  it('leaves a title an ordinary link on a wider window', async () => {
+  it('leaves a row press to the pane where the pane is showing', async () => {
     await arrive();
-    phone = false;
-    const event = press(title(IDS[0]));
+    showPane();
+    press(card(IDS[0]));
     await settle();
-    expect(event.defaultPrevented).toBe(false);
     expect(up()).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 
-describe('a press on a title', () => {
+describe('a press on a row', () => {
   it('raises the paper over the list instead of leaving it', async () => {
     await arrive();
     const heard: string[] = [];
     const listen = (event: Event) => heard.push((event as CustomEvent<{ id: string }>).detail.id);
     document.addEventListener(PREVIEW_SHOWN, listen);
-    const event = press(title(IDS[0]));
+    press(card(IDS[0]));
     await settle();
     document.removeEventListener(PREVIEW_SHOWN, listen);
 
-    expect(event.defaultPrevented).toBe(true);
     expect(up()).toBe(true);
     expect(root()?.hidden).toBe(false);
     expect(sheetPaper()).toBe(IDS[0]);
@@ -157,9 +186,61 @@ describe('a press on a title', () => {
     expect(heard).toEqual([IDS[0]]);
   });
 
+  it('does the same on a wider window with no pane', async () => {
+    await arrive();
+    phone = false;
+    wide = true;
+    press(rowOf(IDS[2]));
+    await settle();
+    expect(up()).toBe(true);
+    expect(shown()).toBe(IDS[2]);
+  });
+
+  it('leaves the name a link at every width: it opens the page, not the sheet', async () => {
+    await arrive();
+    for (const narrow of [true, false]) {
+      phone = narrow;
+      // jsdom follows an unprevented link press; stop it after the sheet has looked.
+      let claimed = true;
+      title(IDS[0]).addEventListener(
+        'click',
+        (e) => {
+          claimed = e.defaultPrevented;
+          e.preventDefault();
+        },
+        { once: true },
+      );
+      press(title(IDS[0]));
+      await settle();
+      expect(claimed).toBe(false);
+      expect(up()).toBe(false);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('leaves the row\'s own controls to themselves', async () => {
+    await arrive();
+    const keyword = rowOf(IDS[0]).querySelector('a.kw') as HTMLElement;
+    keyword.addEventListener('click', (e) => e.preventDefault(), { once: true });
+    press(keyword);
+    press(rowOf(IDS[0]).querySelector('button[data-save]') as HTMLElement);
+    await settle();
+    expect(up()).toBe(false);
+  });
+
+  it('marks the row it was raised from while it is up', async () => {
+    await arrive();
+    press(card(IDS[1]));
+    await settle();
+    expect(rowOf(IDS[1]).getAttribute('aria-current')).toBe('true');
+    expect(document.querySelectorAll('li[aria-current]').length).toBe(1);
+    closeSheet();
+    expect(document.querySelector('li[aria-current]')).toBeNull();
+  });
+
   it('is a dialog named for the paper, with the page behind it held still', async () => {
     await arrive();
-    press(title(IDS[0]));
+    press(card(IDS[0]));
     await settle();
     expect(panel().getAttribute('role')).toBe('dialog');
     expect(panel().getAttribute('aria-modal')).toBe('true');
@@ -171,7 +252,7 @@ describe('a press on a title', () => {
 
   it('records the paper in the address through the router', async () => {
     await arrive();
-    press(title(IDS[2]));
+    press(card(IDS[2]));
     await settle();
     expect(pushed).toEqual([hashFor(IDS[2])]);
     expect(window.location.hash).toBe(hashFor(IDS[2]));
@@ -179,7 +260,7 @@ describe('a press on a title', () => {
 
   it('gives the sheet the saved state and the meter of the row', async () => {
     await arrive();
-    press(title(IDS[1]));
+    press(card(IDS[1]));
     await settle();
     const save = body().querySelector('button[data-save]');
     expect(save?.getAttribute('aria-pressed')).toBe('true');
@@ -188,20 +269,19 @@ describe('a press on a title', () => {
     expect(body().querySelector('[data-preview-signal-cell]')?.hasAttribute('hidden')).toBe(false);
   });
 
-  it('leaves a modified press to open the paper elsewhere', async () => {
+  it('is not a modified press, which means "somewhere else"', async () => {
     await arrive();
-    const event = press(title(IDS[0]), { metaKey: true });
+    press(card(IDS[0]), { metaKey: true });
     await settle();
-    expect(event.defaultPrevented).toBe(false);
     expect(up()).toBe(false);
   });
 
   it('does not refetch a paper it already holds', async () => {
     await arrive();
-    press(title(IDS[0]));
+    press(card(IDS[0]));
     await settle();
     closeSheet();
-    press(title(IDS[0]));
+    press(card(IDS[0]));
     await settle();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(shown()).toBe(IDS[0]);
@@ -210,7 +290,7 @@ describe('a press on a title', () => {
   it('says so, with a way onward, when the paper cannot be loaded', async () => {
     await arrive();
     fetchMock.mockResolvedValueOnce(new Response('', { status: 502 }));
-    press(title(IDS[0]));
+    press(card(IDS[0]));
     await settle();
     expect(up()).toBe(true);
     expect(body().textContent).toContain('could not be loaded');
@@ -221,8 +301,8 @@ describe('a press on a title', () => {
     await arrive();
     let release: (value: Response) => void = () => {};
     fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => (release = resolve)));
-    press(title(IDS[0]));
-    press(title(IDS[1]));
+    press(card(IDS[0]));
+    press(card(IDS[1]));
     await settle();
     release(new Response(fragment(IDS[0]), { status: 200 }));
     await settle();
@@ -234,11 +314,11 @@ describe('letting go of the sheet', () => {
   async function raised(id = IDS[0], state: unknown = null): Promise<void> {
     await arrive('', state);
     title(id).focus();
-    press(title(id));
+    press(card(id));
     await settle();
   }
 
-  it('closes from its button: hidden, the page released, focus back on the title', async () => {
+  it('closes from its button: hidden, the page released, focus back where it was', async () => {
     await raised();
     press(document.querySelector('[data-sheet-close]') as Element);
     expect(up()).toBe(false);
@@ -295,6 +375,14 @@ describe('letting go of the sheet', () => {
     expect(up()).toBe(false);
   });
 
+  it('gives way when the pane comes to show beside the list', async () => {
+    await raised();
+    showPane();
+    document.dispatchEvent(new Event(LAYOUT_EVENT));
+    expect(up()).toBe(false);
+    expect(document.documentElement.style.overflow).toBe('');
+  });
+
   it('is released when a navigation replaces the page under it', async () => {
     await raised();
     document.dispatchEvent(new Event('astro:before-swap'));
@@ -306,7 +394,7 @@ describe('letting go of the sheet', () => {
 describe('a drag on the grip', () => {
   async function raised(): Promise<HTMLElement> {
     await arrive();
-    press(title(IDS[0]));
+    press(card(IDS[0]));
     await settle();
     return document.querySelector('[data-sheet-grip]') as HTMLElement;
   }
@@ -341,6 +429,16 @@ describe('a drag on the grip', () => {
     pointer('pointermove', close, 300);
     expect(panel().style.transform).toBe('');
   });
+
+  it('is the bottom sheet\'s alone: the panel on a wider window does not move', async () => {
+    const grip = await raised();
+    phone = false;
+    pointer('pointerdown', grip, 100);
+    pointer('pointermove', grip, 300);
+    pointer('pointerup', grip, 300);
+    expect(panel().style.transform).toBe('');
+    expect(up()).toBe(true);
+  });
 });
 
 describe('the address', () => {
@@ -360,7 +458,7 @@ describe('the address', () => {
 
   it('lowers the sheet when Back takes the name away', async () => {
     await arrive();
-    press(title(IDS[0]));
+    press(card(IDS[0]));
     await settle();
     history.replaceState(history.state, '', '/');
     window.dispatchEvent(new PopStateEvent('popstate'));
@@ -376,9 +474,12 @@ describe('the address', () => {
     expect(shown()).toBe(IDS[2]);
   });
 
-  it('does nothing for a named paper on a wide window', async () => {
-    phone = false;
-    await arrive(hashFor(IDS[0]));
+  it('does nothing for a named paper while the pane is showing', async () => {
+    history.replaceState(null, '', `/${hashFor(IDS[0])}`);
+    document.body.innerHTML = page();
+    showPane();
+    document.dispatchEvent(new Event('astro:page-load'));
+    await settle();
     expect(up()).toBe(false);
   });
 });
