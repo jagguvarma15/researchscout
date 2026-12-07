@@ -100,6 +100,13 @@ import { Icon } from 'astro-icon/components';
       color: var(--accent-ink);
     }
   }
+  /* Scout's docked column and the preview pane do not both fit beside a list below 90rem,
+     and the column is the one on screen: the pane's toggle goes until there is room. */
+  @media (min-width: 80rem) and (max-width: 89.99rem) {
+    :global(html[data-scout='docked']) .split-toggle {
+      display: none;
+    }
+  }
   /* The table needs width it does not have below 48rem, where it falls back to the list:
      the option goes, and a stored table choice lights List. */
   @media (max-width: 47.99rem) {
