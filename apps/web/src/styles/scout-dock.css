@@ -1,0 +1,255 @@
+/* Scout's own place on the page (components/ScoutDock.svelte). These rules travel with the
+   panel's code - lib/scout-dock.ts imports this file as text and hands it to the document
+   when the panel is first shown - so a reader who never docks Scout downloads none of it.
+   The one part that cannot wait is the room the column takes, which is in global.css: a
+   page that opens docked has to be laid out that way before this arrives.
+
+   The thread inside is ScoutPanel's, styled by its own components. */
+
+.sd-backdrop {
+  display: none;
+}
+.sd-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+  color: var(--ink);
+}
+.sd-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 3rem;
+  padding: 0 0.4rem 0 1rem;
+  border-bottom: 1px solid var(--line);
+}
+.sd-title {
+  margin: 0 auto 0 0.15rem;
+  font-size: 1rem;
+  font-weight: var(--weight-semibold);
+}
+.sd-text {
+  flex: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  padding: 0.3rem 0.5rem;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.sd-text:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+.sd-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.sd-close:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+/* The paper pin: a quiet band under the head naming what questions are scoped to. */
+.sd-scope {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.35rem 0.5rem 0.35rem 1rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: var(--text-xs);
+}
+.sd-scope-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sd-scope .sd-text {
+  color: inherit;
+  text-decoration: underline;
+}
+.sd-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.sd-welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 2.5rem 1.5rem 1.5rem;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+.sd-welcome p {
+  margin: 0;
+  max-width: 20rem;
+}
+.sd-welcome .sd-tips {
+  font-size: var(--text-xs);
+}
+.sd-foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0.75rem 1rem 0.9rem;
+  border-top: 1px solid var(--line);
+}
+/* A text field, so it keeps an edge: the same shape as the search field in the header. */
+.sd-composer {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.3rem 0.3rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+.sd-composer:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.sd-composer input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+.sd-composer input::placeholder {
+  color: var(--muted);
+}
+.sd-send {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--ink);
+  color: var(--surface);
+  cursor: pointer;
+}
+.sd-send:disabled {
+  background: var(--surface-2);
+  color: var(--muted);
+  cursor: default;
+}
+.sd-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.72rem;
+  text-align: center;
+}
+
+/* The sheet: where there is no room for a column, Scout comes up over the page. From the
+   right edge on a middling window, where it is the column it would have been; from the
+   bottom on a phone, where it takes the whole screen. */
+.scout-dock[data-sheet] {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-sheet);
+}
+.scout-dock[data-sheet] .sd-backdrop {
+  display: block;
+  position: absolute;
+  inset: 0;
+  animation: sd-fade var(--dur-slow) var(--ease-out);
+}
+.scout-dock[data-sheet] .sd-panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(26rem, 100%);
+  border-left: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-lg);
+  animation: sd-from-right var(--dur-slow) var(--ease-out);
+}
+@keyframes sd-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes sd-from-right {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes sd-from-below {
+  from {
+    transform: translateY(100%);
+  }
+}
+@media (max-width: 40rem) {
+  .scout-dock[data-sheet] .sd-panel {
+    width: 100%;
+    border-left: 0;
+    /* The whole screen, so the edges the system draws over are the panel's to clear. */
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+    animation-name: sd-from-below;
+  }
+  .sd-head {
+    height: 3.25rem;
+  }
+  .sd-close {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+  .sd-text {
+    padding: 0.6rem 0.6rem;
+  }
+  .sd-composer {
+    padding: 0.4rem 0.4rem 0.4rem 1rem;
+  }
+  .sd-send {
+    width: 2.4rem;
+    height: 2.4rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scout-dock[data-sheet] .sd-backdrop,
+  .scout-dock[data-sheet] .sd-panel {
+    animation: none;
+  }
+}
+html[data-motion='reduced'] .scout-dock[data-sheet] .sd-backdrop,
+html[data-motion='reduced'] .scout-dock[data-sheet] .sd-panel {
+  animation: none;
+}
