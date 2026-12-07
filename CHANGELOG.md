@@ -5,6 +5,18 @@ Every release of ResearchScout, newest first.
 Generated from `apps/web/src/data/releases.ts` by `node scripts/changelog.mjs` in
 `apps/web`. Edit that file, not this one; the web tests fail when they differ.
 
+## 0.28.0 - 6 December 2026
+
+**Scout beside the page**
+
+- A conversation with Scout can be docked: one press moves it into a panel at the right edge that stays open while you browse, with its own box for follow-ups
+- The page makes room for the panel instead of hiding under it: the side rail folds to icons, and on a narrower window the preview pane steps aside until Scout is undocked
+- Ask Scout about this, on a paper or in the preview, opens Scout with that paper already pinned
+- On a phone or a narrow window Scout opens as a sheet over the page; the bottom bar's Scout button raises it
+- Docking is remembered on the device, and a page that opens docked leaves the keyboard with the list
+- Every page is lighter again: the conversation's code and styles load the first time a conversation is shown
+- Headings inside an answer now sit one level under Scout's own, so a screen reader hears an outline with no gaps
+
 ## 0.27.0 - 5 December 2026
 
 **ResearchScout on a phone**
