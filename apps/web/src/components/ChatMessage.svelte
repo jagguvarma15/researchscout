@@ -1,3 +1,5 @@
+<svelte:options css="injected" />
+
 <script lang="ts">
   // One chat exchange entry in the document layout: the user's question as a compact
   // right-aligned pill, Scout's side as full-width blocks - status line, fast-mode result
@@ -312,12 +314,12 @@
   .prose :global(li) {
     margin: 0.2em 0;
   }
-  .prose :global(h4) {
+  .prose :global(h3) {
     margin: 0.9em 0 0.35em;
     font-size: var(--text-md, 1rem);
     font-weight: 650;
   }
-  .prose :global(h4:first-child) {
+  .prose :global(h3:first-child) {
     margin-top: 0;
   }
   .prose :global(pre) {
