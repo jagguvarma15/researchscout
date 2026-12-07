@@ -301,8 +301,8 @@ function onClick(event: MouseEvent): void {
       closeSheet();
       return;
     }
-    // Scout opens over the page, not over the sheet: step aside and let the press go on
-    // to the search box, which is listening for it.
+    // Scout's sheet opens over the page, not over this one: step aside and let the press
+    // go on to the search box, which is listening for it.
     if (target.closest('[data-sheet-panel] [data-ask-scout]')) {
       closeSheet();
       return;
