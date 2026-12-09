@@ -34,6 +34,21 @@ export const MIN_API_VERSION = '0.23.0';
 
 export const RELEASES: Release[] = [
   {
+    version: '0.30.0',
+    date: '2026-12-08',
+    title: 'A profile worth opening',
+    highlights: [
+      'The ten crew avatars are redrawn as filled characters, each with its own colours and outline, so they can be told apart at the size the header shows them',
+      'A picked avatar is in the header and on the page with the click; the choice you already made carries over to the new drawings',
+      'The profile opens on an overview: what is on your reading list, how many papers you opened, your highlights and your interests, with the papers you opened last and your recent searches',
+      'The page is four tabs - Overview, Interests, Appearance, Account - and the tab is part of the address, so each can be linked to',
+      'Theme, accent, text size, density and motion can be set on the profile as well as in Settings; a change in one shows in the other',
+      'The header menu says who is signed in, picture and name',
+      'The avatar grid is one stop for the Tab key: the arrow keys move through it and Enter chooses',
+      'Deleting the account sits in a card of its own, apart from the everyday settings',
+    ],
+  },
+  {
     version: '0.29.0',
     date: '2026-12-06',
     title: 'One way to pick a paper',
