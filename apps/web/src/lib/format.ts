@@ -90,3 +90,61 @@ export function readingSummary(counts: Record<string, number> | undefined): stri
   if (parts.length === 0 && done > 0) return `all ${done} read`;
   return parts.join(', ');
 }
+
+/**
+ * The reading list in full, for the profile: every status that holds something, in the
+ * order a paper moves through them ("1 reading, 4 to read, 12 done"); empty for none.
+ */
+export function readingBreakdown(counts: Record<string, number> | undefined): string {
+  const parts: string[] = [];
+  const reading = counts?.reading ?? 0;
+  const waiting = counts?.['to-read'] ?? 0;
+  const done = counts?.done ?? 0;
+  if (reading > 0) parts.push(`${reading} reading`);
+  if (waiting > 0) parts.push(`${waiting} to read`);
+  if (done > 0) parts.push(`${done} done`);
+  return parts.join(', ');
+}
+
+/** The month an account began ("2026-08-03T14:00:00Z" -> "August 2026"); empty when unknown. */
+export function memberSince(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return '';
+  return parsed.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+/**
+ * How long ago something happened, in the words a list wants after "opened": "just now",
+ * "3 hours ago", "yesterday", "4 days ago", "last week", "3 weeks ago", then the date.
+ *
+ * Measured in elapsed time rather than calendar days on purpose. The page is rendered on a
+ * server whose midnight is not the reader's, and "yesterday" judged by the server's
+ * calendar would be wrong for half the world each evening; a day of elapsed time is the
+ * same length everywhere. Empty for a time that cannot be read, so the caller says nothing.
+ */
+export function timeAgo(iso: string | null | undefined, now: Date = new Date()): string {
+  if (!iso) return '';
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return '';
+  const elapsed = Math.max(0, now.getTime() - then);
+  if (elapsed < HOUR_MS) return 'just now';
+  if (elapsed < DAY_MS) {
+    const hours = Math.floor(elapsed / HOUR_MS);
+    return `${hours} hour${hours === 1 ? '' : 's'} ago`;
+  }
+  const days = Math.floor(elapsed / DAY_MS);
+  if (days === 1) return 'yesterday';
+  if (days < 7) return `${days} days ago`;
+  if (days < 14) return 'last week';
+  if (days < 60) return `${Math.floor(days / 7)} weeks ago`;
+  return humanDate(iso);
+}
+
+/** A count with its noun, pluralised the plain way ("1 paper", "9 papers"). */
+export function countOf(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}
