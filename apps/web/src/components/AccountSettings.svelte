@@ -1,8 +1,15 @@
 <script lang="ts">
   // The account panel on the profile page: rename yourself, take your data, or leave.
   //
-  // Deletion asks you to type the word rather than clicking a second button, because it takes
-  // the login at the identity provider with it and nothing here can undo that.
+  // Two cards, because the last of those is not like the others: the way out sits in its
+  // own bordered card under the everyday settings. Deletion asks you to type the word rather
+  // than clicking a second button, because it takes the login at the identity provider with
+  // it and nothing here can undo that.
+  //
+  // A saved name is announced through lib/account-live, so the page's heading and the
+  // header menu say it at once.
+
+  import { announceAccountChange } from '../lib/account-live';
 
   let {
     displayName = '',
@@ -34,6 +41,7 @@
         return;
       }
       saved = true;
+      announceAccountChange({ name: name.trim() });
     } catch {
       message = 'Could not save that name.';
     } finally {
@@ -103,50 +111,55 @@
 </script>
 
 <div class="account">
-  <label class="field">
-    <span>Display name</span>
-    <input
-      class="input"
-      type="text"
-      bind:value={name}
-      maxlength="80"
-      placeholder="How the site should address you"
-    />
-  </label>
-  <div class="row">
-    <button class="btn btn-primary" type="button" onclick={saveName} disabled={saving || !name.trim()}>
-      {saving ? 'Saving...' : 'Save name'}
-    </button>
-    {#if saved}<span class="ok">Saved</span>{/if}
-  </div>
-
-  <div class="row spaced">
-    <div>
-      <h3>Your data</h3>
-      <p>Everything stored about you, as JSON: account, saved papers, interests, reading events.</p>
+  <section class="box">
+    <label class="field">
+      <span>Display name</span>
+      <input
+        id="display-name"
+        class="input"
+        type="text"
+        bind:value={name}
+        maxlength="80"
+        placeholder="How the site should address you"
+      />
+    </label>
+    <div class="row">
+      <button class="btn btn-primary" type="button" onclick={saveName} disabled={saving || !name.trim()}>
+        {saving ? 'Saving...' : 'Save name'}
+      </button>
+      {#if saved}<span class="ok">Saved</span>{/if}
     </div>
-    <button class="btn btn-ghost" type="button" onclick={downloadData}>Download</button>
-  </div>
 
-  {#if pushAvailable}
     <div class="row spaced">
       <div>
-        <h3>Notifications</h3>
-        <p>A browser notice when a new digest or daily report is published.</p>
-        {#if pushNote}<p class="push-note">{pushNote}</p>{/if}
+        <h3>Your data</h3>
+        <p>Everything stored about you, as JSON: account, saved papers, interests, reading events.</p>
       </div>
-      <button class="btn btn-ghost" type="button" onclick={togglePush} disabled={pushBusy}>
-        {pushBusy ? 'Working...' : pushOn ? 'Turn off' : 'Turn on'}
-      </button>
+      <button class="btn btn-ghost" type="button" onclick={downloadData}>Download</button>
     </div>
-  {/if}
 
-  {#if termsVersion}
-    <p class="terms">You accepted the terms, version {termsVersion}.</p>
-  {/if}
+    {#if pushAvailable}
+      <div class="row spaced">
+        <div>
+          <h3>Notifications</h3>
+          <p>A browser notice when a new digest or daily report is published.</p>
+          {#if pushNote}<p class="push-note">{pushNote}</p>{/if}
+        </div>
+        <button class="btn btn-ghost" type="button" onclick={togglePush} disabled={pushBusy}>
+          {pushBusy ? 'Working...' : pushOn ? 'Turn off' : 'Turn on'}
+        </button>
+      </div>
+    {/if}
+
+    {#if termsVersion}
+      <p class="terms">You accepted the terms, version {termsVersion}.</p>
+    {/if}
+
+    {#if message}<p class="message" role="alert">{message}</p>{/if}
+  </section>
 
   {#if canDelete}
-    <div class="danger">
+    <section class="box danger">
       <h3>Delete this account</h3>
       <p>
         This removes your login and every row tied to it - saved papers, interests and reading
@@ -164,15 +177,22 @@
       >
         {deleting ? 'Deleting...' : 'Delete my account'}
       </button>
-    </div>
+    </section>
   {/if}
-
-  {#if message}<p class="message" role="alert">{message}</p>{/if}
 </div>
 
 <style>
   .account {
-    max-width: 46rem;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+  /* The profile's card: a bordered surface, the shape every block on that page shares. */
+  .box {
+    padding: var(--space-5);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface);
   }
   .field {
     display: block;
@@ -225,24 +245,23 @@
     color: var(--muted);
     font-size: var(--text-xs);
   }
+  /* The one card on the page that can cost you something, and it says so at its edge. */
   .danger {
-    margin-top: var(--space-5);
-    padding-top: var(--space-5);
-    border-top: 1px solid var(--line);
+    border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
   }
   .danger p {
     margin-bottom: 0.8rem;
   }
   .danger-btn {
-    border: 1px solid var(--line);
+    border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--line));
     background: var(--surface);
-    color: var(--accent);
+    color: var(--danger);
   }
   .danger-btn:hover:not(:disabled) {
-    background: var(--accent-soft);
+    background: var(--danger-soft);
   }
   .message {
     margin-top: 0.8rem;
-    color: var(--accent);
+    color: var(--danger);
   }
 </style>
