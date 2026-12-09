@@ -24,10 +24,11 @@ const AXE_SOURCE = readFileSync(
 );
 
 // One page per archetype: the feed, the simple lists, both catalogue shapes, the trend
-// cards, the issue archive, the profile column, and the prose page with the live table.
+// cards, the issue archive, the profile with each of its tabs open, and the prose page
+// with the live table.
 // The detail archetypes (paper article, digest issue, topic page) join at runtime with a
 // live id each - see discoverDetails.
-const PAGES = ['/', '/saved', '/for-you', '/topics', '/digests', '/models', '/benchmarks', '/profile', '/about', '/search?q=attention', '/trends', '/changelog'];
+const PAGES = ['/', '/saved', '/for-you', '/topics', '/digests', '/models', '/benchmarks', '/profile', '/profile?tab=interests', '/profile?tab=appearance', '/profile?tab=account', '/about', '/search?q=attention', '/trends', '/changelog'];
 const LAYOUTS = [
   // The preview pane is the default, so every unseeded audit above already has it beside
   // the list; 'off' is the stored departure and gets its own passes.
