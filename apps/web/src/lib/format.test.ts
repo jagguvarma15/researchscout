@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest';
 
 import {
   compact,
+  countOf,
   exponent,
   humanDate,
   issueNumber,
   issueSummary,
+  memberSince,
+  readingBreakdown,
   readingSummary,
+  timeAgo,
   weightsLabel,
   whyLine,
 } from './format';
@@ -118,5 +122,69 @@ describe('readingSummary', () => {
     expect(readingSummary({ reading: 0, 'to-read': 0, done: 0 })).toBe('');
     expect(readingSummary({})).toBe('');
     expect(readingSummary(undefined)).toBe('');
+  });
+});
+
+describe('readingBreakdown', () => {
+  it('names every status that holds something, in reading order', () => {
+    expect(readingBreakdown({ 'to-read': 4, reading: 1, done: 12 })).toBe(
+      '1 reading, 4 to read, 12 done',
+    );
+    expect(readingBreakdown({ 'to-read': 0, reading: 0, done: 3 })).toBe('3 done');
+  });
+
+  it('says nothing for an empty or unknown list', () => {
+    expect(readingBreakdown({ 'to-read': 0, reading: 0, done: 0 })).toBe('');
+    expect(readingBreakdown(undefined)).toBe('');
+  });
+});
+
+describe('memberSince', () => {
+  it('is the month and year, read in UTC', () => {
+    expect(memberSince('2026-08-03T14:00:00+00:00')).toBe('August 2026');
+    // The last minutes of a month stay in that month wherever the page is rendered.
+    expect(memberSince('2026-08-31T23:59:00Z')).toBe('August 2026');
+  });
+
+  it('is empty for a missing or unreadable date', () => {
+    expect(memberSince(null)).toBe('');
+    expect(memberSince(undefined)).toBe('');
+    expect(memberSince('soon')).toBe('');
+  });
+});
+
+describe('timeAgo', () => {
+  const now = new Date('2026-12-08T12:00:00Z');
+  const before = (ms: number) => new Date(now.getTime() - ms).toISOString();
+  const HOUR = 60 * 60 * 1000;
+  const DAY = 24 * HOUR;
+
+  it('walks from minutes to weeks in elapsed time', () => {
+    expect(timeAgo(before(5 * 60 * 1000), now)).toBe('just now');
+    expect(timeAgo(before(HOUR), now)).toBe('1 hour ago');
+    expect(timeAgo(before(23 * HOUR), now)).toBe('23 hours ago');
+    expect(timeAgo(before(DAY), now)).toBe('yesterday');
+    expect(timeAgo(before(47 * HOUR), now)).toBe('yesterday');
+    expect(timeAgo(before(4 * DAY), now)).toBe('4 days ago');
+    expect(timeAgo(before(7 * DAY), now)).toBe('last week');
+    expect(timeAgo(before(21 * DAY), now)).toBe('3 weeks ago');
+  });
+
+  it('falls back to the date once weeks stop being useful', () => {
+    expect(timeAgo('2026-08-03T14:00:00Z', now)).toBe('Aug 3, 2026');
+  });
+
+  it('never reports the future and says nothing for an unreadable time', () => {
+    expect(timeAgo(before(-HOUR), now)).toBe('just now');
+    expect(timeAgo(null, now)).toBe('');
+    expect(timeAgo('whenever', now)).toBe('');
+  });
+});
+
+describe('countOf', () => {
+  it('pluralises the plain way', () => {
+    expect(countOf(1, 'paper')).toBe('1 paper');
+    expect(countOf(0, 'paper')).toBe('0 papers');
+    expect(countOf(9, 'paper')).toBe('9 papers');
   });
 });
