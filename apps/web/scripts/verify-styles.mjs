@@ -25,6 +25,8 @@ const SENTINELS = [
   ['ShortcutsHelp', '.shortcuts-card.svelte-'],
   ['AvatarArt', '.owl-avatar.svelte-'],
   ['AvatarPicker', '.avatar-grid.svelte-'],
+  ['AppearanceControls', '.swatches.svelte-'],
+  ['LiveAvatar', '.live-avatar.svelte-'],
   ['ViewsMenu', '.trigger-label.svelte-'],
   ['LibraryEditor', '.library-card.svelte-'],
 ];
