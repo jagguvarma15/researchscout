@@ -481,6 +481,25 @@ class AccountDeleted(BaseModel):
     deleted: bool
 
 
+class MeSummary(BaseModel):
+    """The account in numbers, for its own profile page.
+
+    ``saved`` holds every reading status, zero included. ``opened`` counts different papers
+    opened in the last ``opened_days`` days - as far back as reading events are kept. The
+    two highlight counts are null when highlights are not synced: they live in the reader's
+    browser then, and the page counts them there.
+    """
+
+    member_since: datetime | None = None
+    saved: dict[str, int]
+    interests: int
+    opened: int
+    opened_days: int
+    dismissed: int
+    highlights: int | None = None
+    highlighted_papers: int | None = None
+
+
 # --- Per-account site state (a cache; see researchscout/store/account.py) ---
 
 
@@ -500,6 +519,9 @@ class RecentPaperList(BaseModel):
     """Papers this account opened, newest first - hydrated, because a bare id shows nothing."""
 
     items: list[PaperSummary]
+    # When each was last opened, by paper id. Beside the items rather than on them, so a
+    # paper keeps one shape wherever it is listed.
+    viewed_at: dict[str, datetime] = {}
 
 
 class DismissRequest(BaseModel):
