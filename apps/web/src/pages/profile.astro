@@ -1,184 +1,950 @@
 ---
+// The profile: who is signed in, what they have been reading, and every setting that is
+// about them rather than about a page.
+//
+// An identity band, then four tabs - Overview, Interests, Appearance, Account - with one
+// on screen at a time. The tab is in the address (?tab=appearance), so each is a link that
+// works as a plain navigation; the script at the foot only makes the switch instant.
+//
+// Five reads feed the page and they are independent: the account, its numbers, what it
+// opened, what it searched for and its interests. Each block says so on its own when its
+// read failed, and the rest of the page carries on. The numbers have one extra case - an
+// API one release behind this page has no summary route, and then they are simply left out.
+import { Icon } from 'astro-icon/components';
+
 import AccountSettings from '../components/AccountSettings.svelte';
-import AvatarArt from '../components/AvatarArt.svelte';
+import AppearanceControls from '../components/AppearanceControls.svelte';
 import AvatarPicker from '../components/AvatarPicker.svelte';
 import EmptyState from '../components/EmptyState.astro';
 import InterestsEditor from '../components/InterestsEditor.svelte';
+import LiveAvatar from '../components/LiveAvatar.svelte';
 import Base from '../layouts/Base.astro';
-import { fetchInterests } from '../lib/api';
-import { isAvatarSlug } from '../lib/avatars';
+import {
+  fetchInterests,
+  fetchRecentViews,
+  fetchSearchHistory,
+  fetchSummary,
+} from '../lib/api';
+import { countOf, memberSince, readingBreakdown, timeAgo } from '../lib/format';
+import { renderMathHTML } from '../lib/math';
+import { activeTab } from '../lib/tabs';
+
+const TABS = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'interests', label: 'Interests' },
+  { id: 'appearance', label: 'Appearance' },
+  { id: 'account', label: 'Account' },
+] as const;
+const tab = activeTab(
+  Astro.url.searchParams.get('tab'),
+  TABS.map((entry) => entry.id),
+);
+
+const RECENT_SHOWN = 6;
 
 const user = Astro.locals.user;
 const token = Astro.locals.accessToken;
-const [interests, account] = user
-  ? await Promise.all([fetchInterests(token), Astro.locals.account])
-  : [null, null];
+const [interests, account, summaryRead, recentRead, historyRead] = user
+  ? await Promise.all([
+      fetchInterests(token),
+      Astro.locals.account,
+      fetchSummary(token),
+      fetchRecentViews(token),
+      fetchSearchHistory(token),
+    ])
+  : [null, null, null, null, null];
+
 // Deleting an account only means anything when there is an identity provider behind it; a
 // local install has one built-in user that other rows point at.
 const canDelete = account !== null && account.sub !== 'local';
-const avatarSlug = account?.avatar && isAvatarSlug(account.avatar) ? account.avatar : null;
-// The picker's fallback tile shows what "no avatar" looks like: the header's initials
-// recipe, over the name the site would use.
-const initials =
-  (account?.display_name || user?.username || '')
-    .split(/[\s._@-]+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0])
-    .join('')
-    .toUpperCase() || '?';
+const name = account?.display_name || user?.username || '';
+
+const summary = summaryRead?.ok ? summaryRead.data : null;
+// Not there yet is different from broken: an older API is left out, a failure is said.
+const summaryMissing = summaryRead !== null && !summaryRead.ok && summaryRead.failure.status === 404;
+const summaryFailed = summaryRead !== null && !summaryRead.ok && !summaryMissing;
+
+const since = memberSince(summary?.member_since);
+const identityLine = [since && `Member since ${since}`, account?.email].filter(Boolean).join(' · ');
+
+const saved = summary?.saved ?? {};
+const READING = [
+  { status: 'reading', label: 'Reading' },
+  { status: 'to-read', label: 'To read' },
+  { status: 'done', label: 'Done' },
+].map((entry) => ({ ...entry, count: saved[entry.status] ?? 0 }));
+const savedTotal = READING.reduce((sum, entry) => sum + entry.count, 0);
+const breakdown = readingBreakdown(saved);
+
+const interestCount = interests?.length ?? summary?.interests ?? 0;
+const openedNote = summary
+  ? [
+      `in the last ${summary.opened_days} days`,
+      summary.dismissed > 0 ? `${summary.dismissed} set aside` : '',
+    ]
+      .filter(Boolean)
+      .join(', ')
+  : '';
+
+const now = new Date();
+const recent = recentRead?.ok
+  ? recentRead.data.items.slice(0, RECENT_SHOWN).map((paper) => ({
+      paper,
+      at: recentRead.data.viewedAt[paper.id] ?? null,
+    }))
+  : [];
+const searches = historyRead?.ok ? historyRead.data : [];
 ---
 
 {/* The account read the middleware started doubles as this page's own: awaited beside the
-    interests above, then handed to the shell so it is read once per request. */}
+    other reads above, then handed to the shell so it is read once per request. */}
 <Base title="Profile" account={account}>
-  <div class="prose-page profile">
-    <header class="hero">
-      <h1 class="page-title">Profile</h1>
-      {
-        user === null ? (
-          <p class="who">
-            <a href="/login?next=/profile">Sign in</a> to keep interests, a reading list and a
-            feed that learns what you care about.
+  {
+    user === null ? (
+      <div class="profile signed-out">
+        <section class="pcard welcome">
+          <h1>Your profile</h1>
+          <p>
+            Sign in to keep interests, a reading list and a feed that learns what you care
+            about.
           </p>
-        ) : (
-          <>
-            {avatarSlug && (
-              <div class="hero-owl">
-                <AvatarArt slug={avatarSlug} size={72} />
-              </div>
-            )}
-            <p class="who">
-              Browsing as <strong>{account?.display_name || user.username}</strong>
-              {account?.email && <span class="email">{account.email}</span>}
-            </p>
-          </>
-        )
-      }
-    </header>
+          <a class="btn btn-primary" href="/login?next=/profile">
+            Sign in
+          </a>
+        </section>
+      </div>
+    ) : (
+      <div class="profile" data-profile>
+        <section class="pcard band">
+          <LiveAvatar client:load avatar={account?.avatar ?? null} name={name} size={72} />
+          <div class="who">
+            <h1>
+              <span class="vh">Profile: </span>
+              <span data-profile-name>{name}</span>
+            </h1>
+            {identityLine && <p class="since">{identityLine}</p>}
+          </div>
+          {account !== null && (
+            <div class="band-actions">
+              <a
+                class="btn btn-ghost"
+                href="/profile?tab=appearance"
+                data-tab-link="appearance"
+                data-tab-focus="#avatar-picker [tabindex='0']"
+              >
+                Change avatar
+              </a>
+              <a
+                class="btn btn-ghost"
+                href="/profile?tab=account"
+                data-tab-link="account"
+                data-tab-focus="#display-name"
+              >
+                Edit name
+              </a>
+            </div>
+          )}
+        </section>
 
-    {
-      user !== null && (
-        <>
-          <section class="block panel">
+        <div class="tabs" role="tablist" aria-label="Profile sections" data-profile-tabs>
+          {TABS.map((entry) => (
+            <a
+              role="tab"
+              id={`tab-${entry.id}`}
+              href={`/profile?tab=${entry.id}`}
+              aria-selected={tab === entry.id ? 'true' : 'false'}
+              aria-controls={`panel-${entry.id}`}
+              tabindex={tab === entry.id ? 0 : -1}
+              data-tab={entry.id}
+              data-astro-prefetch="false"
+            >
+              {entry.label}
+              {/* The underline is its own element so it can carry the transition name: the
+                  line glides between tabs while each label stays where it is. */}
+              <span
+                class="tab-line"
+                aria-hidden="true"
+                style={tab === entry.id ? 'view-transition-name: profile-tab' : undefined}
+              />
+            </a>
+          ))}
+        </div>
+
+        <section
+          class="panel overview"
+          role="tabpanel"
+          id="panel-overview"
+          aria-labelledby="tab-overview"
+          hidden={tab !== 'overview'}
+        >
+          {summaryFailed && (
+            <EmptyState
+              kind="error"
+              icon="lucide:cloud-off"
+              message="Your reading activity could not be loaded - the API did not answer."
+              hint="The settings in the other tabs still work."
+              action={{ href: '/profile', label: 'Retry' }}
+            />
+          )}
+          {!summaryMissing && (
+            <dl class="stats">
+              <div class="stat">
+                <dt>On the reading list</dt>
+                <dd class="num">{summary ? savedTotal : '-'}</dd>
+                <dd class="note">
+                  {summary ? breakdown || 'nothing saved yet' : 'not loaded'}
+                </dd>
+              </div>
+              <div class="stat">
+                <dt>Papers opened</dt>
+                <dd class="num">{summary ? summary.opened : '-'}</dd>
+                <dd class="note">{summary ? openedNote : 'not loaded'}</dd>
+              </div>
+              <div class="stat">
+                <dt>Highlights</dt>
+                {/* Synced highlights are counted by the server. Otherwise they live in this
+                    browser, and the script below counts them here and says where. */}
+                <dd
+                  class="num"
+                  data-highlight-count={summary && summary.highlights === null ? '' : undefined}
+                >
+                  {summary ? (summary.highlights ?? ' ') : '-'}
+                </dd>
+                <dd
+                  class="note"
+                  data-highlight-note={summary && summary.highlights === null ? '' : undefined}
+                >
+                  {summary
+                    ? summary.highlights === null
+                      ? 'in this browser'
+                      : summary.highlights > 0
+                        ? `across ${countOf(summary.highlighted_papers ?? 0, 'paper')}`
+                        : 'none yet'
+                    : 'not loaded'}
+                </dd>
+              </div>
+              <div class="stat">
+                <dt>Interests</dt>
+                <dd class="num" data-interest-count>
+                  {interestCount}
+                </dd>
+                <dd class="note" data-interest-note>
+                  {interestCount > 0 ? 'tuning For You' : 'none yet'}
+                </dd>
+              </div>
+            </dl>
+          )}
+
+          <div class="columns">
+            <section class="pcard recent">
+              <h2>Recently opened</h2>
+              {recentRead !== null && !recentRead.ok ? (
+                <p class="quiet">The papers you opened could not be loaded.</p>
+              ) : recent.length === 0 ? (
+                <p class="quiet">
+                  Nothing yet. Papers you open from <a href="/">the feed</a> are listed here.
+                </p>
+              ) : (
+                <ul class="rows">
+                  {recent.map(({ paper, at }) => (
+                    <li>
+                      <a
+                        class="row-title"
+                        href={`/papers/${paper.id}`}
+                        set:html={renderMathHTML(paper.title)}
+                      />
+                      <span class="row-meta">
+                        {[paper.primary_category, at && `opened ${timeAgo(at, now)}`]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <div class="side">
+              {summary !== null && (
+                <section class="pcard reading">
+                  <div class="card-head">
+                    <h2>Reading list</h2>
+                    <a class="more" href="/saved" data-astro-prefetch="false">
+                      Open
+                    </a>
+                  </div>
+                  {savedTotal === 0 ? (
+                    <p class="quiet">
+                      Nothing saved yet. The bookmark on any paper adds it here.
+                    </p>
+                  ) : (
+                    <>
+                      {/* Told apart by form as well as colour: solid, hollow, muted. */}
+                      <div class="bar" role="img" aria-label={breakdown}>
+                        {READING.filter((entry) => entry.count > 0).map((entry) => (
+                          <i class={`seg ${entry.status}`} style={`flex-grow: ${entry.count}`} />
+                        ))}
+                      </div>
+                      <ul class="key">
+                        {READING.map((entry) => (
+                          <li>
+                            <i class={`seg ${entry.status}`} aria-hidden="true" />
+                            <span>{entry.label}</span>
+                            <b>{entry.count}</b>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </section>
+              )}
+
+              <section class="pcard searches" data-searches>
+                <div class="card-head">
+                  <h2>Recent searches</h2>
+                  {searches.length > 0 && (
+                    <button class="btn btn-ghost" type="button" data-clear-searches>
+                      Clear
+                    </button>
+                  )}
+                </div>
+                {historyRead !== null && !historyRead.ok ? (
+                  <p class="quiet">Your searches could not be loaded.</p>
+                ) : searches.length === 0 ? (
+                  <p class="quiet">No recent searches.</p>
+                ) : (
+                  <ul class="pills" data-search-list>
+                    {searches.map((query) => (
+                      <li>
+                        <a class="pill" href={`/search?q=${encodeURIComponent(query)}`}>
+                          {query}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <p class="quiet" role="status" data-search-status />
+              </section>
+            </div>
+          </div>
+        </section>
+
+        <section
+          class="panel narrow"
+          role="tabpanel"
+          id="panel-interests"
+          aria-labelledby="tab-interests"
+          hidden={tab !== 'interests'}
+        >
+          <section class="pcard">
             <h2>Research interests</h2>
             <p class="blurb">
-              Topics you care about - up to 20, each a short phrase. Changes save as you go and
-              shape your <a href="/for-you">For You feed</a>.
+              Topics you care about - up to 20, each a short phrase. Changes save as you go
+              and shape your <a href="/for-you">For You feed</a>.
             </p>
-            <div class="panel-body">
-              {interests === null ? (
-                <EmptyState
-                  kind="error"
-                  icon="lucide:cloud-off"
-                  message="Your interests could not be loaded - the API did not answer."
-                  action={{ href: '/profile', label: 'Retry' }}
-                />
-              ) : (
-                <InterestsEditor client:load initial={interests} />
-              )}
-            </div>
+            {interests === null ? (
+              <EmptyState
+                kind="error"
+                icon="lucide:cloud-off"
+                message="Your interests could not be loaded - the API did not answer."
+                action={{ href: '/profile?tab=interests', label: 'Retry' }}
+              />
+            ) : (
+              <InterestsEditor client:load initial={interests} />
+            )}
           </section>
+        </section>
 
-          <section class="block panel">
+        <section
+          class="panel narrow"
+          role="tabpanel"
+          id="panel-appearance"
+          aria-labelledby="tab-appearance"
+          hidden={tab !== 'appearance'}
+        >
+          <section class="pcard" id="avatar-picker">
             <h2>Avatar</h2>
             <p class="blurb">
-              Pick the crew member the site shows for you - in the header here, nowhere
-              else. Choices save as you click.
+              The crew member the site shows for you - in the header and on this page,
+              nowhere else. A choice saves as you make it.
             </p>
-            <div class="panel-body">
-              {account === null ? (
-                <EmptyState
-                  kind="error"
-                  icon="lucide:cloud-off"
-                  message="Your account could not be loaded - the API did not answer."
-                  action={{ href: '/profile', label: 'Retry' }}
-                />
-              ) : (
-                <AvatarPicker client:load current={account.avatar} initials={initials} />
-              )}
-            </div>
+            {account === null ? (
+              <EmptyState
+                kind="error"
+                icon="lucide:cloud-off"
+                message="Your account could not be loaded - the API did not answer."
+                action={{ href: '/profile?tab=appearance', label: 'Retry' }}
+              />
+            ) : (
+              <AvatarPicker client:load current={account.avatar} name={name} />
+            )}
           </section>
+          <section class="pcard">
+            <h2>Appearance</h2>
+            <p class="blurb">
+              How the site looks in this browser. The same controls are in Settings, and a
+              change in either place is the same change.
+            </p>
+            <AppearanceControls client:load rows scope="profile-" />
+            <p class="footnote">
+              <Icon name="lucide:info" aria-hidden="true" />
+              Signed in, the accent, text size, density and motion follow you to other
+              devices. The theme stays with this one.
+            </p>
+          </section>
+        </section>
 
-          <section class="block panel">
+        <section
+          class="panel narrow"
+          role="tabpanel"
+          id="panel-account"
+          aria-labelledby="tab-account"
+          hidden={tab !== 'account'}
+        >
+          <div class="lead">
             <h2>Account</h2>
             <p class="blurb">
-              Your display name, a copy of everything stored about you, and the way out. Your
-              email address is not among it - your sign-in provider holds that, not this site.
-              What each of these means is spelled out in the <a href="/privacy">privacy
-              notice</a>.
+              Your display name, a copy of everything stored about you, and the way out.
+              Your email address is not among it - your sign-in provider holds that, not
+              this site. What each of these means is spelled out in the
+              <a href="/privacy">privacy notice</a>.
             </p>
-            <div class="panel-body">
-              {account === null ? (
-                <EmptyState
-                  kind="error"
-                  icon="lucide:cloud-off"
-                  message="Your account could not be loaded - the API did not answer."
-                  action={{ href: '/profile', label: 'Retry' }}
-                />
-              ) : (
-                <AccountSettings
-                  client:load
-                  displayName={account.display_name ?? ''}
-                  termsVersion={account.terms_accepted_version}
-                  canDelete={canDelete}
-                />
-              )}
-            </div>
-          </section>
-        </>
-      )
-    }
-  </div>
+          </div>
+          {account === null ? (
+            <EmptyState
+              kind="error"
+              icon="lucide:cloud-off"
+              message="Your account could not be loaded - the API did not answer."
+              action={{ href: '/profile?tab=account', label: 'Retry' }}
+            />
+          ) : (
+            <AccountSettings
+              client:load
+              displayName={account.display_name ?? ''}
+              termsVersion={account.terms_accepted_version}
+              canDelete={canDelete}
+            />
+          )}
+        </section>
+      </div>
+    )
+  }
 </Base>
 
+<script>
+  // Everything here is an improvement over a page that already works: the tabs are links,
+  // the counts are rendered, the searches can be cleared from the search panel too.
+
+  import { ACCOUNT_EVENT, type AccountChange } from '../lib/account-live';
+  import { countOf } from '../lib/format';
+  import { localHighlightCounts } from '../lib/highlights';
+  import { withViewTransition } from '../lib/prefs';
+  import { tabAfterKey } from '../lib/tabs';
+
+  function tabsOf(root: Element): HTMLAnchorElement[] {
+    return [...root.querySelectorAll<HTMLAnchorElement>('[data-tab]')];
+  }
+
+  // Show one panel. The address follows without a navigation, keeping whatever the
+  // router stored in history.state so Back still restores scroll.
+  function select(root: Element, id: string): void {
+    for (const tab of tabsOf(root)) {
+      const on = tab.dataset.tab === id;
+      tab.setAttribute('aria-selected', on ? 'true' : 'false');
+      tab.tabIndex = on ? 0 : -1;
+      const line = tab.querySelector<HTMLElement>('.tab-line');
+      if (line) line.style.viewTransitionName = on ? 'profile-tab' : '';
+      const panel = document.getElementById(`panel-${tab.dataset.tab}`);
+      if (panel) panel.hidden = !on;
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', id);
+    history.replaceState(history.state, '', url);
+  }
+
+  function go(root: Element, id: string, focus?: string): void {
+    withViewTransition(() => {
+      select(root, id);
+      // Inside the same callback, after the panel is displayed: an element in a hidden
+      // panel cannot take focus, and the transition runs this later than the click.
+      if (focus) document.querySelector<HTMLElement>(focus)?.focus();
+    });
+  }
+
+  function wireTabs(): void {
+    const root = document.querySelector('[data-profile-tabs]');
+    if (!root) return;
+    const tabs = tabsOf(root);
+    for (const [index, tab] of tabs.entries()) {
+      tab.addEventListener('click', (event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        go(root, tab.dataset.tab ?? '');
+      });
+      tab.addEventListener('keydown', (event) => {
+        // A link answers Enter on its own; a tab is expected to answer Space as well.
+        if (event.key === ' ') {
+          event.preventDefault();
+          go(root, tab.dataset.tab ?? '');
+          return;
+        }
+        const next = tabAfterKey(event.key, index, tabs.length);
+        if (next === null) return;
+        event.preventDefault();
+        go(root, tabs[next].dataset.tab ?? '');
+        tabs[next].focus();
+      });
+    }
+    // The band's shortcuts: the same switch, then straight to the control they name.
+    for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-tab-link]')) {
+      link.addEventListener('click', (event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        go(root, link.dataset.tabLink ?? '', link.dataset.tabFocus);
+      });
+    }
+  }
+
+  // Unsynced highlights are this browser's to count.
+  function fillHighlights(): void {
+    const count = document.querySelector('[data-highlight-count]');
+    const note = document.querySelector('[data-highlight-note]');
+    if (!count || !note) return;
+    const { marks, papers } = localHighlightCounts();
+    count.textContent = String(marks);
+    note.textContent =
+      marks > 0 ? `across ${countOf(papers, 'paper')}, in this browser` : 'none in this browser';
+  }
+
+  function wireSearches(): void {
+    const card = document.querySelector('[data-searches]');
+    const button = card?.querySelector<HTMLButtonElement>('[data-clear-searches]');
+    const status = card?.querySelector('[data-search-status]');
+    if (!card || !button || !status) return;
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        const response = await fetch('/api/me/history', { method: 'DELETE' });
+        if (!response.ok) throw new Error(String(response.status));
+        card.querySelector('[data-search-list]')?.remove();
+        button.remove();
+        status.textContent = 'Search history cleared.';
+      } catch {
+        button.disabled = false;
+        status.textContent = 'Could not clear your searches. Try again.';
+      }
+    });
+  }
+
+  // A name or an interest saved further down this page, shown where the page already
+  // said the old one.
+  document.addEventListener(ACCOUNT_EVENT, (event) => {
+    const change = (event as CustomEvent<AccountChange>).detail;
+    const name = document.querySelector('[data-profile-name]');
+    if (name && change.name) name.textContent = change.name;
+    const count = document.querySelector('[data-interest-count]');
+    const note = document.querySelector('[data-interest-note]');
+    if (count && note && change.interests !== undefined) {
+      count.textContent = String(change.interests);
+      note.textContent = change.interests > 0 ? 'tuning For You' : 'none yet';
+    }
+  });
+
+  // Once per page shown, soft navigations included: the router swaps the document under
+  // a script that only ever runs once.
+  document.addEventListener('astro:page-load', () => {
+    if (!document.querySelector('[data-profile]')) return;
+    wireTabs();
+    fillHighlights();
+    wireSearches();
+  });
+</script>
+
 <style>
-  /* The shared document column, one size narrower: controls in a comfortable measure
-     rather than stretched across the window. */
   .profile {
-    max-width: 46rem;
-  }
-  /* One element type deeper than the .prose-page rules they override, so they win on
-     specificity rather than on bundle order. */
-  .profile header.hero .page-title {
-    margin-bottom: 0.5rem;
-  }
-  .hero-owl {
     display: flex;
-    justify-content: center;
-    margin-bottom: 0.6rem;
+    flex-direction: column;
+    gap: 1.1rem;
+    max-width: 72rem;
+  }
+  .vh {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  /* The page's card: a bordered surface. The shared .card is a tinted panel without an
+     edge, which reads as part of the page; these are objects on it. */
+  .pcard {
+    padding: var(--space-5);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+  }
+  h2 {
+    margin: 0;
+    font-size: 1.06rem;
+    font-weight: var(--weight-bold);
+    letter-spacing: -0.01em;
+  }
+
+  /* Identity band ---------------------------------------------------------- */
+  .band {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1rem 1.15rem;
   }
   .who {
+    flex: 1;
+    min-width: 12rem;
+  }
+  h1 {
     margin: 0;
+    font-size: 1.5rem;
+    font-weight: var(--weight-bold);
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+  .since {
+    margin: 0.25rem 0 0;
+    color: var(--muted);
+    font-size: var(--text-sm);
+    overflow-wrap: anywhere;
+  }
+  .band-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .band-actions .btn,
+  .card-head .btn {
+    padding: 0.35rem 0.85rem;
+    border-color: var(--line);
+    background: var(--surface);
+  }
+  .band-actions .btn:hover,
+  .card-head .btn:hover:not(:disabled) {
+    border-color: var(--line-strong);
+    background: var(--surface-2);
+  }
+
+  /* Tabs ------------------------------------------------------------------- */
+  .tabs {
+    display: flex;
+    gap: 0.25rem;
+    border-bottom: 1px solid var(--line);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tabs a {
+    position: relative;
+    padding: 0.65rem 0.9rem;
     color: var(--muted);
     font-size: 0.92rem;
+    font-weight: var(--weight-semibold);
+    text-decoration: none;
+    white-space: nowrap;
   }
-  .who strong {
+  .tabs a:hover {
     color: var(--ink);
-    font-weight: 600;
   }
-  .email {
-    margin-left: 0.5rem;
+  .tabs a[aria-selected='true'] {
+    color: var(--ink);
   }
-  /* On top of the shared .block: the profile's sections center their prose. */
-  .panel {
-    text-align: center;
+  .tabs a:focus-visible {
+    outline-offset: -2px;
   }
-  .profile section.panel h2 {
-    margin-bottom: 0.35rem;
+  .tab-line {
+    position: absolute;
+    right: 0;
+    bottom: -1px;
+    left: 0;
+    height: 2px;
+    border-radius: 2px;
+    background: transparent;
+  }
+  .tabs a[aria-selected='true'] .tab-line {
+    background: var(--accent);
+  }
+
+  /* Panels ----------------------------------------------------------------- */
+  .panel:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+  .panel.narrow {
+    max-width: 45rem;
   }
   .blurb {
     max-width: 62ch;
-    margin: 0 auto 1.2rem;
+    margin: 0.3rem 0 1.1rem;
     color: var(--muted);
     font-size: 0.9rem;
     line-height: 1.6;
   }
-  /* The controls themselves read left to right; only the block is centered. */
-  .panel-body {
-    display: inline-block;
-    width: 100%;
-    max-width: 34rem;
-    text-align: left;
+  .lead .blurb {
+    margin-bottom: 0;
+  }
+  .footnote {
+    display: flex;
+    gap: 0.5rem;
+    margin: 0;
+    padding-top: 0.8rem;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 0.82rem;
+    line-height: 1.5;
+  }
+  .footnote svg {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    margin-top: 0.15rem;
+  }
+  .quiet {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--text-sm);
+    line-height: 1.55;
+  }
+  .quiet:empty {
+    display: none;
+  }
+
+  /* Stats ------------------------------------------------------------------ */
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.75rem;
+    margin: 0;
+  }
+  .stat {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 0;
+    padding: 0.85rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+  }
+  .stat dd {
+    margin: 0;
+  }
+  /* The number reads first and the label second, whatever order the list needs them in. */
+  .stat .num {
+    order: -1;
+    min-height: 1.1em;
+    font-size: 1.7rem;
+    font-weight: var(--weight-bold);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+  }
+  .stat dt {
+    font-size: 0.85rem;
+    font-weight: var(--weight-semibold);
+  }
+  .stat .note {
+    color: var(--muted);
+    font-size: 0.8rem;
+    line-height: 1.4;
+  }
+
+  /* Overview columns ------------------------------------------------------- */
+  .columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    gap: 1rem;
+    align-items: start;
+  }
+  .side {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    min-width: 0;
+  }
+  .recent h2 {
+    margin-bottom: 0.6rem;
+  }
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 0.8rem;
+  }
+  .more {
+    color: var(--accent);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    text-decoration: none;
+  }
+  .more:hover {
+    text-decoration: underline;
+  }
+  .rows,
+  .key,
+  .pills {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .rows li {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    padding: 0.65rem 0;
+    border-top: 1px solid var(--line);
+  }
+  .rows li:last-child {
+    padding-bottom: 0;
+  }
+  .row-title {
+    color: var(--ink);
+    font-size: 0.92rem;
+    font-weight: var(--weight-semibold);
+    line-height: 1.35;
+    text-decoration: none;
+  }
+  .row-title:hover {
+    color: var(--accent);
+  }
+  .row-meta {
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+
+  /* Reading list ----------------------------------------------------------- */
+  .bar {
+    display: flex;
+    gap: 3px;
+    height: 0.625rem;
+    margin-bottom: 0.8rem;
+  }
+  .seg {
+    display: block;
+    border-radius: 3px;
+    /* A status with one paper beside one with two hundred still shows. */
+    min-width: 0.5rem;
+  }
+  .seg.reading {
+    background: var(--accent);
+  }
+  .seg.to-read {
+    background: var(--surface);
+    box-shadow: inset 0 0 0 2px var(--accent);
+  }
+  .seg.done {
+    background: var(--muted);
+  }
+  .key {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    font-size: 0.88rem;
+  }
+  .key li {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .key .seg {
+    flex: none;
+    width: 0.56rem;
+    min-width: 0;
+    height: 0.56rem;
+  }
+  .key span {
+    flex: 1;
+  }
+  .key b {
+    font-variant-numeric: tabular-nums;
+    font-weight: var(--weight-semibold);
+  }
+
+  /* Searches --------------------------------------------------------------- */
+  .pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+  .pills li {
+    min-width: 0;
+  }
+  .pills .pill {
+    max-width: 100%;
+    overflow: hidden;
+    padding: 0.25rem 0.75rem;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--ink);
+    font-size: 0.82rem;
+    font-weight: var(--weight-medium);
+    text-decoration: none;
+    text-overflow: ellipsis;
+  }
+  .pills .pill:hover {
+    border-color: var(--line-strong);
+    background: var(--surface-2);
+  }
+  .searches [data-search-status]:not(:empty) {
+    margin-top: 0.2rem;
+  }
+
+  /* Signed out ------------------------------------------------------------- */
+  .signed-out {
+    max-width: 30rem;
+    margin: 0 auto;
+  }
+  .welcome {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.8rem;
+  }
+  .welcome p {
+    margin: 0;
+    color: var(--muted);
+    line-height: 1.6;
+  }
+
+  @media (max-width: 64rem) {
+    .columns {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .stats {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  /* The phone: the band's actions drop under the name at full width, and the tabs give
+     up padding so all four fit a 390px window without scrolling. */
+  @media (max-width: 40rem) {
+    .pcard {
+      padding: 1rem;
+    }
+    .band-actions {
+      width: 100%;
+    }
+    .band-actions .btn {
+      flex: 1;
+      min-height: 2.75rem;
+    }
+    .tabs {
+      gap: 0;
+    }
+    .tabs a {
+      flex: 1;
+      padding: 0.75rem 0.4rem;
+      text-align: center;
+    }
+    h1 {
+      font-size: 1.3rem;
+    }
   }
 </style>
