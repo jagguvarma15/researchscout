@@ -4,6 +4,8 @@
 
   import { Plus, X } from 'lucide-svelte';
 
+  import { announceAccountChange } from '../lib/account-live';
+
   const MAX_INTERESTS = 20;
   const MAX_LENGTH = 40;
 
@@ -26,6 +28,8 @@
       const response = await fetch('/api/me/interests');
       if (response.ok) {
         interests = ((await response.json()) as { interests: string[] }).interests;
+        // The profile page counts these in its overview; tell it the count moved.
+        announceAccountChange({ interests: interests.length });
       } else {
         error = 'Could not load your interests — refresh to try again.';
       }
