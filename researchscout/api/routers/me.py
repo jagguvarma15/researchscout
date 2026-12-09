@@ -15,7 +15,13 @@ from sqlalchemy.orm import Session
 
 from researchscout.api.auth import User, require_user
 from researchscout.api.deps import get_session
-from researchscout.api.schemas import AccountDeleted, MeResponse, MeUpdate, TermsAcceptance
+from researchscout.api.schemas import (
+    AccountDeleted,
+    MeResponse,
+    MeSummary,
+    MeUpdate,
+    TermsAcceptance,
+)
 from researchscout.config import get_settings
 from researchscout.identity import (
     IdentityDeletionUnavailable,
@@ -24,6 +30,7 @@ from researchscout.identity import (
 )
 from researchscout.store.users import (
     accept_terms,
+    account_summary,
     delete_user,
     export_user_data,
     get_user,
@@ -57,6 +64,26 @@ def my_account(
 ) -> MeResponse:
     """The caller's account. The site reads this on load to decide whether to ask for terms."""
     return _me(user, session)
+
+
+@router.get("/me/summary")
+def my_summary(
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> MeSummary:
+    """The caller's account in numbers: member since, the reading list by status, and how
+    much they have opened, highlighted and set aside. Their own figures only."""
+    summary = account_summary(session, user.sub, highlights_synced=get_settings().highlights_sync)
+    return MeSummary(
+        member_since=summary.member_since,
+        saved=summary.saved,
+        interests=summary.interests,
+        opened=summary.opened,
+        opened_days=summary.opened_days,
+        dismissed=summary.dismissed,
+        highlights=summary.highlights,
+        highlighted_papers=summary.highlighted_papers,
+    )
 
 
 @router.patch("/me")
