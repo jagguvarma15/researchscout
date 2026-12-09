@@ -9,6 +9,7 @@ from researchscout.store.events import (
     EventInput,
     append_events,
     dismissed_event_paper_ids,
+    opened_paper_count,
     opened_paper_ids,
     positive_event_vectors,
     prune_events,
@@ -156,6 +157,13 @@ def test_opened_paper_ids_are_what_the_reader_went_to_most_recent_first(
     assert opened_paper_ids(session, "local", days=60)[-1] == "arxiv:2401.00004"
     assert opened_paper_ids(session, "someone-else") == ["arxiv:2401.00003"]
     assert opened_paper_ids(session, "nobody") == []
+
+    # The count is the same reading of the log: different papers, not events, and by
+    # default over the whole window the log is kept for.
+    assert opened_paper_count(session, "local") == 3
+    assert opened_paper_count(session, "local", days=30) == 2
+    assert opened_paper_count(session, "someone-else") == 1
+    assert opened_paper_count(session, "nobody") == 0
 
 
 def test_dismissed_event_paper_ids_distinct(session: Session) -> None:
