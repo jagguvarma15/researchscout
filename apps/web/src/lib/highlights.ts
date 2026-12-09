@@ -202,6 +202,29 @@ export function sweepHighlights(): void {
 
 // --- flagged server sync ----------------------------------------------------------------
 //
+/**
+ * How many marks this browser holds, and across how many papers - what the profile page
+ * shows when highlights are not synced and the server therefore has no number to give.
+ * Zeroes when storage is refused or empty; a key that does not parse counts for nothing.
+ */
+export function localHighlightCounts(): { marks: number; papers: number } {
+  let marks = 0;
+  let papers = 0;
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const name = localStorage.key(i);
+      if (!name?.startsWith(PREFIX)) continue;
+      const stored = parseStored(localStorage.getItem(name) ?? '');
+      if (stored === null || stored.items.length === 0) continue;
+      marks += stored.items.length;
+      papers += 1;
+    }
+  } catch {
+    return { marks: 0, papers: 0 };
+  }
+  return { marks, papers };
+}
+
 // localStorage stays the original; when the deployment enables RS_HIGHLIGHTS_SYNC the
 // reader mirrors each paper's marks to the account so they survive a device change and
 // the sweep above. A 404 from either route means the flag is off (or the visitor is
