@@ -255,6 +255,54 @@ its own, drives the status buttons from a row and from the pane, Undo, the edito
 counts, the keyboard past the closed shelf, the table column and the phone layout, and
 removes the papers again.
 
+## The profile and the avatars
+
+`src/pages/profile.astro` is an identity band over four tabs: Overview, Interests,
+Appearance, Account.
+
+- **Tabs are links.** The tab is in the address (`/profile?tab=appearance`) and the server
+  renders that panel shown and the others `hidden`, so a tab works as a plain navigation.
+  The page's script makes the switch instant and keeps the address in step with
+  `history.replaceState`; the keys are `tabAfterKey` in `src/lib/tabs.ts`. The underline is
+  its own element so it can carry a `view-transition-name` and glide between tabs.
+- **Five independent reads** in one `Promise.all`: the account, `GET /v1/me/summary`
+  (`fetchSummary`), `GET /v1/me/recent` (`fetchRecentViews`, with `viewed_at` by paper id),
+  `GET /v1/me/history` and the interests. Each block says so on its own when its read
+  failed. The summary has one more case: a 404 is an API one release behind the page, and
+  then the numbers and the reading-list card are left out rather than reported as broken.
+- **Highlights** are counted by the server only when it syncs them (`RS_HIGHLIGHTS_SYNC`).
+  Otherwise the summary sends null and the page's script fills the tile from this
+  browser's own store (`localHighlightCounts` in `src/lib/highlights.ts`) and says
+  "in this browser".
+- **The avatars** are ten owls. `src/lib/avatars.ts` is the list of names - the server
+  stores a bare slug and checks only its shape - and `src/lib/avatar-art.ts` is the
+  drawings, as SVG markup built from constants with every colour an attribute on its
+  shape. `AvatarArt.svelte` places one with `{@html}` and brings a single rule to the
+  stylesheet every page loads first; a per-role palette in CSS would be paid for by every
+  page. A stored name the list no longer has falls back to initials.
+- **A save shows at once.** `src/lib/account-live.ts` carries what was just saved - a
+  picture, a name, the number of interests - to the parts of the page rendered before it:
+  the header menu (`AvatarMenu.svelte`), the band (`LiveAvatar.svelte`) and the overview's
+  tiles. It keeps the latest as well as dispatching it, because the header menu hydrates
+  when the browser is idle and may not have been listening; it forgets at the next
+  navigation, which renders from the account again.
+- **The picker** (`AvatarPicker.svelte`) saves on choice and puts the previous picture
+  back, everywhere, when the save fails. It is one tab stop: arrows walk the grid by the
+  columns the layout produced, Home and End jump, Enter or Space chooses.
+- **Appearance** is `AppearanceControls.svelte`, the one implementation of theme, accent,
+  text size, density and motion over `src/lib/prefs.ts`. The settings drawer and the
+  profile both mount it; each instance re-reads the stored choices on `rs:prefschange` and
+  `rs:themechange`, so the two agree while both are on screen. The `scope` prop keeps
+  their view-transition names apart.
+
+`node scripts/profile-smoke.mjs` (API up, after a build) walks the tabs by pointer and
+keyboard, checks the numbers against the reading list's own, picks an avatar and reloads,
+fails a save, renames, and sets the appearance from both places. It runs a second copy of
+the site against a stand-in API for the two states that cannot be clicked into - no
+summary route, and every read failing - and writes the page at four widths and both
+themes to `.smoke/profile-*.png`. The local account's avatar is put back at the end; the
+name and the appearance never reach the API.
+
 ## New since the last visit, opened papers, first run
 
 Three things the feed knows about the reader. None needs a migration and each degrades to
