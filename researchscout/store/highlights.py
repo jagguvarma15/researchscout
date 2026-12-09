@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from researchscout.store.models import UserHighlightRow
@@ -74,3 +74,13 @@ def list_highlights(session: Session, user_sub: str, paper_id: str) -> list[High
         )
         for row in rows
     ]
+
+
+def highlight_counts(session: Session, user_sub: str) -> tuple[int, int]:
+    """How many marks this reader has synced, and across how many papers."""
+    marks, papers = session.execute(
+        select(func.count(), func.count(UserHighlightRow.paper_id.distinct())).where(
+            UserHighlightRow.user_sub == user_sub
+        )
+    ).one()
+    return int(marks), int(papers)
