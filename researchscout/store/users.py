@@ -8,6 +8,7 @@ keys added in migration 0019, so a new user-scoped table cascades without touchi
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -16,7 +17,10 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from researchscout.store import account as account_cache
+from researchscout.store.events import opened_paper_count
+from researchscout.store.highlights import highlight_counts
 from researchscout.store.models import EventRow, SavedPaperRow, UserInterestRow, UserRow
+from researchscout.store.saved import saved_counts
 
 # Below this age a repeat visit does not rewrite last_seen_at: the column exists to spot
 # dormant accounts, not to count requests.
@@ -118,6 +122,48 @@ def export_user_data(session: Session, sub: str) -> dict[str, Any]:
         # the privacy notice promises has to include it.
         "site_state": account_cache.export(session, sub),
     }
+
+
+@dataclass(frozen=True)
+class AccountSummary:
+    """One account in numbers: when it began and how much it holds."""
+
+    member_since: datetime | None
+    saved: dict[str, int]
+    interests: int
+    opened: int
+    opened_days: int
+    dismissed: int
+    # None when the deployment does not sync highlights: the marks then live in the
+    # reader's browser and the server has no number to give.
+    highlights: int | None
+    highlighted_papers: int | None
+
+
+def account_summary(
+    session: Session, sub: str, *, opened_days: int = 180, highlights_synced: bool = False
+) -> AccountSummary:
+    """What the profile page says about an account. Counts only: nothing is hydrated, so
+    the page can ask on every render.
+
+    ``opened_days`` is the window the event log is kept for, which makes the opened count
+    "as far back as the log goes" rather than a lifetime figure.
+    """
+    user = session.get(UserRow, sub)
+    interests = session.execute(
+        select(func.count()).select_from(UserInterestRow).where(UserInterestRow.user_sub == sub)
+    ).scalar_one()
+    marks, marked_papers = highlight_counts(session, sub) if highlights_synced else (None, None)
+    return AccountSummary(
+        member_since=user.created_at if user else None,
+        saved=saved_counts(session, sub),
+        interests=int(interests),
+        opened=opened_paper_count(session, sub, days=opened_days),
+        opened_days=opened_days,
+        dismissed=account_cache.dismissal_count(session, sub),
+        highlights=marks,
+        highlighted_papers=marked_papers,
+    )
 
 
 def delete_user(session: Session, sub: str) -> bool:
