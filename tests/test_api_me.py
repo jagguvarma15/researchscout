@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -9,6 +10,7 @@ from researchscout.api.deps import get_session
 from researchscout.api.main import create_app
 from researchscout.identity import IdentityDeletionUnavailable
 from researchscout.store.models import UserRow
+from researchscout.store.users import AccountSummary
 
 _VERSION = "2026-08-01"
 
@@ -218,6 +220,63 @@ def test_display_name_patch_leaves_the_avatar(monkeypatch: pytest.MonkeyPatch) -
     store = _Store(UserRow(sub="local", display_name="Ada", avatar="cook"))
     body = _client(monkeypatch, store).patch("/v1/me", json={"display_name": "Grace"}).json()
     assert (body["display_name"], body["avatar"]) == ("Grace", "cook")
+
+
+def _summary(**overrides: Any) -> AccountSummary:
+    values: dict[str, Any] = {
+        "member_since": datetime(2026, 8, 3, 14, 0, tzinfo=UTC),
+        "saved": {"to-read": 4, "reading": 1, "done": 12},
+        "interests": 4,
+        "opened": 86,
+        "opened_days": 180,
+        "dismissed": 3,
+        "highlights": None,
+        "highlighted_papers": None,
+    }
+    return AccountSummary(**{**values, **overrides})
+
+
+def test_summary_reports_the_account_in_numbers(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[tuple[str, bool]] = []
+
+    def summary(session: object, sub: str, *, highlights_synced: bool) -> AccountSummary:
+        asked.append((sub, highlights_synced))
+        return _summary()
+
+    monkeypatch.setattr(me_router, "account_summary", summary)
+    body = _client(monkeypatch, _Store(), signed_in=True).get("/v1/me/summary").json()
+    assert asked == [("auth0|abc", False)]
+    assert body["member_since"].startswith("2026-08-03T14:00:00")
+    assert body["saved"] == {"to-read": 4, "reading": 1, "done": 12}
+    assert (body["interests"], body["opened"], body["opened_days"]) == (4, 86, 180)
+    assert body["dismissed"] == 3
+    # Not synced: the marks live in the browser, so the server gives no number, not a zero.
+    assert body["highlights"] is None
+    assert body["highlighted_papers"] is None
+
+
+def test_summary_counts_highlights_when_they_are_synced(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[bool] = []
+
+    def summary(session: object, sub: str, *, highlights_synced: bool) -> AccountSummary:
+        asked.append(highlights_synced)
+        return _summary(highlights=23, highlighted_papers=9)
+
+    monkeypatch.setenv("RS_HIGHLIGHTS_SYNC", "true")
+    monkeypatch.setattr(me_router, "account_summary", summary)
+    body = _client(monkeypatch, _Store()).get("/v1/me/summary").json()
+    assert asked == [True]
+    assert (body["highlights"], body["highlighted_papers"]) == (23, 9)
+
+
+def test_summary_needs_an_account(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With an issuer set a token is required: these are one person's own figures."""
+    monkeypatch.setenv("RS_OIDC_ISSUER", "https://example.us.auth0.com/")
+    monkeypatch.setenv("RS_OIDC_AUDIENCE", "api")
+    monkeypatch.setattr(me_router, "account_summary", lambda *a, **k: _summary())
+    assert _client(monkeypatch, _Store()).get("/v1/me/summary").status_code == 401
 
 
 def test_export_returns_the_stored_shape(monkeypatch: pytest.MonkeyPatch) -> None:
