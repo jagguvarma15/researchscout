@@ -126,11 +126,12 @@ def test_restoring_all_dismissals_names_none(monkeypatch: pytest.MonkeyPatch) ->
 
 def test_recent_papers_round_trip(monkeypatch: pytest.MonkeyPatch) -> None:
     """Hydrated, in the cache's order: a bare id is not something a reader recognises."""
-    stored: list[str] = []
+    stored: list[tuple[str, datetime]] = []
+    opened = datetime(2026, 12, 8, 9, 30, tzinfo=UTC)
     _stub(
         monkeypatch,
-        record_view=lambda session, sub, pid: stored.insert(0, pid),
-        recent_papers=lambda *a, **k: stored,
+        record_view=lambda session, sub, pid: stored.insert(0, (pid, opened)),
+        recent_views=lambda *a, **k: stored,
     )
     monkeypatch.setattr(
         account_router,
@@ -147,13 +148,20 @@ def test_recent_papers_round_trip(monkeypatch: pytest.MonkeyPatch) -> None:
     # keyed by id and does not preserve order, so the route reapplies it.
     assert [item["id"] for item in body["items"]] == ["arxiv:2401.00001", "arxiv:2401.00002"]
     assert body["items"][0]["title"]
+    # When each was opened rides beside the papers, keyed by id.
+    assert set(body["viewed_at"]) == {"arxiv:2401.00001", "arxiv:2401.00002"}
+    assert body["viewed_at"]["arxiv:2401.00001"].startswith("2026-12-08T09:30:00")
 
 
 def test_a_recently_opened_paper_that_has_since_gone_is_dropped(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The cache cascades from papers, but a read racing a prune must not 500."""
-    _stub(monkeypatch, recent_papers=lambda *a, **k: ["arxiv:gone", "arxiv:2401.00001"])
+    opened = datetime(2026, 12, 8, tzinfo=UTC)
+    _stub(
+        monkeypatch,
+        recent_views=lambda *a, **k: [("arxiv:gone", opened), ("arxiv:2401.00001", opened)],
+    )
     monkeypatch.setattr(
         account_router,
         "get_papers",
@@ -161,6 +169,7 @@ def test_a_recently_opened_paper_that_has_since_gone_is_dropped(
     )
     body = _client().get("/v1/me/recent").json()
     assert [item["id"] for item in body["items"]] == ["arxiv:2401.00001"]
+    assert list(body["viewed_at"]) == ["arxiv:2401.00001"]
 
 
 def test_filters_round_trip(monkeypatch: pytest.MonkeyPatch) -> None:
