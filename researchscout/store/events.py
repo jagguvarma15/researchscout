@@ -125,6 +125,24 @@ def opened_paper_ids(
     return list(rows)
 
 
+def opened_paper_count(session: Session, user_sub: str, *, days: int = 180) -> int:
+    """How many different papers this reader opened in the window.
+
+    The same reading of the log as ``opened_paper_ids``, counted rather than listed. The
+    default window is the one ``prune_events`` keeps, so the number is "as far back as the
+    log goes" and the caller can say so.
+    """
+    since = datetime.now(UTC) - timedelta(days=days)
+    count = session.execute(
+        select(func.count(EventRow.paper_id.distinct())).where(
+            EventRow.user_sub == user_sub,
+            EventRow.event.in_(_POSITIVE_KINDS),
+            EventRow.occurred_at >= since,
+        )
+    ).scalar_one()
+    return int(count)
+
+
 def dismissed_event_paper_ids(session: Session, user_sub: str) -> list[str]:
     """Every paper this reader has ever dismissed, per the event log.
 
