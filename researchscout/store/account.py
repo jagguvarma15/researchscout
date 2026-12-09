@@ -127,6 +127,19 @@ def recent_papers(session: Session, sub: str, *, limit: int = MAX_RECENT_PAPERS)
     )
 
 
+def recent_views(
+    session: Session, sub: str, *, limit: int = MAX_RECENT_PAPERS
+) -> list[tuple[str, datetime]]:
+    """The same list as ``recent_papers`` with when each paper was last opened."""
+    rows = session.execute(
+        select(AccountRecentPaperRow.paper_id, AccountRecentPaperRow.viewed_at)
+        .where(AccountRecentPaperRow.user_sub == sub)
+        .order_by(AccountRecentPaperRow.viewed_at.desc())
+        .limit(limit)
+    ).all()
+    return [(paper_id, viewed_at) for paper_id, viewed_at in rows]
+
+
 def record_dismissal(
     session: Session, sub: str, paper_id: str, *, cap: int = MAX_DISMISSALS
 ) -> None:
@@ -164,6 +177,16 @@ def dismissed_papers(session: Session, sub: str, *, limit: int = MAX_DISMISSALS)
             .limit(limit)
         ).scalars()
     )
+
+
+def dismissal_count(session: Session, sub: str) -> int:
+    """How many papers this account currently has pushed to the end of the feed."""
+    count = session.execute(
+        select(func.count())
+        .select_from(AccountDismissalRow)
+        .where(AccountDismissalRow.user_sub == sub)
+    ).scalar_one()
+    return int(count)
 
 
 def restore_dismissed(session: Session, sub: str, paper_ids: Sequence[str] | None = None) -> int:
