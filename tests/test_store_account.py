@@ -116,6 +116,28 @@ def test_recent_papers_are_capped_and_deduplicated(session: Session) -> None:
     assert account.recent_papers(session, SUB) == ["arxiv:2601.00002", "arxiv:2601.00000"]
 
 
+def test_recent_views_carry_when_each_paper_was_opened(session: Session) -> None:
+    for index in range(2):
+        _paper(session, f"arxiv:2601.0001{index}")
+    account.record_view(session, SUB, "arxiv:2601.00010")
+    account.record_view(session, SUB, "arxiv:2601.00011")
+    views = account.recent_views(session, SUB)
+    # The same order as the id list, newest first, each with a time.
+    assert [pid for pid, _ in views] == account.recent_papers(session, SUB)
+    assert views[0][1] >= views[1][1]
+    assert all(at.tzinfo is not None for _, at in views)
+
+
+def test_dismissals_are_counted(session: Session) -> None:
+    assert account.dismissal_count(session, SUB) == 0
+    for index in range(3):
+        account.record_dismissal(session, SUB, _paper(session, f"arxiv:2601.0002{index}"))
+    account.record_dismissal(session, SUB, "arxiv:2601.00020")  # again: still one row
+    assert account.dismissal_count(session, SUB) == 3
+    account.restore_dismissed(session, SUB, ["arxiv:2601.00020"])
+    assert account.dismissal_count(session, SUB) == 2
+
+
 def test_an_unknown_paper_is_dropped_not_refused(session: Session) -> None:
     # A stale id from a tab left open overnight is a beacon, not an error.
     account.record_view(session, SUB, "arxiv:9999.99999")
