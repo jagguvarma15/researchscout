@@ -256,6 +256,51 @@ export async function fetchInterests(token?: string | null): Promise<string[] | 
   return answer.ok ? (answer.body as { interests: string[] }).interests : null;
 }
 
+/** The account in numbers, for its own profile page. */
+export interface AccountSummary {
+  /** When the account row was created; null for one that never was. */
+  member_since: string | null;
+  /** Saved papers per reading status, every status present. */
+  saved: Record<string, number>;
+  interests: number;
+  /** Different papers opened in the last `opened_days` days - as far back as events go. */
+  opened: number;
+  opened_days: number;
+  dismissed: number;
+  /** Null when highlights are not synced: they live in the browser, which counts them. */
+  highlights: number | null;
+  highlighted_papers: number | null;
+}
+
+// A 404 here is an API one release behind this page, not a fault: the page leaves the
+// numbers out. Every other failure is said, beside the blocks that do not need them.
+export async function fetchSummary(token?: string | null): Promise<CatalogResult<AccountSummary>> {
+  return readCatalog<AccountSummary>('/v1/me/summary', token);
+}
+
+/** Papers this account opened, newest first, and when each was last opened. */
+export interface RecentViews {
+  items: PaperSummary[];
+  /** By paper id. Empty from an API that predates the field. */
+  viewedAt: Record<string, string>;
+}
+
+export async function fetchRecentViews(token?: string | null): Promise<CatalogResult<RecentViews>> {
+  const result = await readCatalog<{ items: PaperSummary[]; viewed_at?: Record<string, string> }>(
+    '/v1/me/recent',
+    token,
+  );
+  return result.ok
+    ? { ok: true, data: { items: result.data.items, viewedAt: result.data.viewed_at ?? {} } }
+    : result;
+}
+
+/** This account's recent searches, newest first. */
+export async function fetchSearchHistory(token?: string | null): Promise<CatalogResult<string[]>> {
+  const result = await readCatalog<{ items: string[] }>('/v1/me/history', token);
+  return result.ok ? { ok: true, data: result.data.items } : result;
+}
+
 export async function fetchPaper(id: string): Promise<PaperSummary | null> {
   // Encoded because canonical ids carry scheme separators and slashes as a matter of
   // course - doi:10.1145/3576915 is a normal id, not an edge case.
