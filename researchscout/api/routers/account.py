@@ -68,12 +68,13 @@ def _recent(session: Session, sub: str) -> RecentPaperList:
     it in front of a reader, and "arxiv:2504.01234" is not a thing anyone recognises. The order
     is the cache's, which the id-keyed hydration does not preserve, so it is reapplied here.
     """
-    ids = account.recent_papers(session, sub)
-    if not ids:
+    views = account.recent_views(session, sub)
+    if not views:
         return RecentPaperList(items=[])
-    papers = get_papers(session, ids)
+    papers = get_papers(session, [pid for pid, _ in views])
     return RecentPaperList(
-        items=[PaperSummary.from_paper(papers[pid]) for pid in ids if pid in papers]
+        items=[PaperSummary.from_paper(papers[pid]) for pid, _ in views if pid in papers],
+        viewed_at={pid: at for pid, at in views if pid in papers},
     )
 
 
