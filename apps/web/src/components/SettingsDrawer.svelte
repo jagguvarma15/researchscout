@@ -14,33 +14,27 @@
 
   import { lockBodyScroll, trapFocus } from '../lib/overlay';
   import {
-    applyTheme,
     clearFeedDefaultsCookie,
     readFeedDefaultsCookie,
     readPrefs,
-    themeChoice,
     updatePrefs,
     withViewTransition,
     writeFeedDefaultsCookie,
-    type Accent,
-    type Density,
     type FeedDays,
     type FeedDefaults,
     type FeedSort,
     type FeedTopic,
-    type FontSize,
-    type Motion,
     type Opened,
     type Prefs,
     type Rail,
     type Split,
-    type ThemeChoice,
     type View,
     type Width,
   } from '../lib/prefs';
   import { syncsToAccount } from '../lib/prefs-sync';
   import { PRESETS, activePreset, presetChanges, type Preset } from '../lib/presets';
   import { TOPICS } from '../lib/taxonomy';
+  import AppearanceControls from './AppearanceControls.svelte';
 
   let open = $state(false);
   let panel: HTMLElement | undefined = $state();
@@ -49,7 +43,6 @@
 
   onDestroy(() => unlockScroll?.());
 
-  let theme = $state<ThemeChoice>('system');
   let prefs = $state<Prefs>({});
   let feedSort = $state<FeedSort>('newest');
   let feedDays = $state<FeedDays>('7');
@@ -60,20 +53,12 @@
   // Which named layout the four layout values amount to; null once one was changed by hand.
   const preset = $derived(activePreset(prefs));
 
-  const ACCENT_CHOICES: { value: Accent | null; label: string; dot: string }[] = [
-    { value: null, label: 'Amber', dot: 'amber' },
-    { value: 'forest', label: 'Forest', dot: 'forest' },
-    { value: 'ocean', label: 'Ocean', dot: 'ocean' },
-    { value: 'plum', label: 'Plum', dot: 'plum' },
-  ];
-
   const hasFeedDefaults = $derived(feedSort !== 'newest' || feedDays !== '7' || feedTopic !== '');
 
   function show() {
     previousFocus = document.activeElement;
     // Read everything fresh on open: another tab, the header toggle, or the pre-paint
     // script may have moved things since this island mounted.
-    theme = themeChoice();
     prefs = readPrefs();
     synced = syncsToAccount();
     const stored = readFeedDefaultsCookie();
@@ -114,13 +99,6 @@
   // flushes in a microtask, which the transition waits out before capturing the old
   // state, so a mutation outside the wrap would land in the "old" snapshot and the pill
   // morph would silently no-op. The page cross-fade and the pill glide are one snapshot.
-  function setTheme(choice: ThemeChoice) {
-    withViewTransition(() => {
-      theme = choice;
-      applyTheme(choice);
-    });
-  }
-
   function applyPreset(choice: Preset) {
     withViewTransition(() => {
       prefs = updatePrefs(presetChanges(choice));
@@ -155,30 +133,6 @@
     withViewTransition(() => {
       prefs = updatePrefs({ opened: value });
     });
-  }
-
-  function setAccent(value: Accent | null) {
-    withViewTransition(() => {
-      prefs = updatePrefs({ accent: value });
-    });
-  }
-
-  function setFontSize(value: FontSize | null) {
-    withViewTransition(() => {
-      prefs = updatePrefs({ fontSize: value });
-    });
-  }
-
-  function setDensity(value: Density | null) {
-    withViewTransition(() => {
-      prefs = updatePrefs({ density: value });
-    });
-  }
-
-  function setMotion(value: Motion | null) {
-    // Never animated: engaging stillness must not itself animate, and disengaging runs
-    // while the attribute still says reduced anyway.
-    prefs = updatePrefs({ motion: value });
   }
 
   // One name per group, carried by whichever button is on - that is what the browser
@@ -337,59 +291,9 @@
           {/if}
         </fieldset>
 
-        <fieldset>
-          <legend>Theme</legend>
-          <div class="segmented" role="group" aria-label="Theme">
-            <button class:on={theme === 'light'} aria-pressed={theme === 'light'} style={seg(theme === 'light', 'theme')} onclick={() => setTheme('light')}>Light</button>
-            <button class:on={theme === 'dark'} aria-pressed={theme === 'dark'} style={seg(theme === 'dark', 'theme')} onclick={() => setTheme('dark')}>Dark</button>
-            <button class:on={theme === 'system'} aria-pressed={theme === 'system'} style={seg(theme === 'system', 'theme')} onclick={() => setTheme('system')}>System</button>
-          </div>
-        </fieldset>
-
-        <fieldset>
-          <legend>Accent</legend>
-          <div class="swatches" role="group" aria-label="Accent color">
-            {#each ACCENT_CHOICES as choice}
-              <button
-                class="swatch"
-                class:on={(prefs.accent ?? null) === choice.value}
-                aria-pressed={(prefs.accent ?? null) === choice.value}
-                style={seg((prefs.accent ?? null) === choice.value, 'accent')}
-                onclick={() => setAccent(choice.value)}
-              >
-                <span class="dot {choice.dot}" aria-hidden="true"></span>
-                {choice.label}
-              </button>
-            {/each}
-          </div>
-        </fieldset>
-
-        <fieldset>
-          <legend>Text size</legend>
-          <div class="segmented" role="group" aria-label="Text size">
-            <button class:on={prefs.fontSize === 'small'} aria-pressed={prefs.fontSize === 'small'} style={seg(prefs.fontSize === 'small', 'fontsize')} onclick={() => setFontSize('small')}>Small</button>
-            <button class:on={!prefs.fontSize} aria-pressed={!prefs.fontSize} style={seg(!prefs.fontSize, 'fontsize')} onclick={() => setFontSize(null)}>Default</button>
-            <button class:on={prefs.fontSize === 'large'} aria-pressed={prefs.fontSize === 'large'} style={seg(prefs.fontSize === 'large', 'fontsize')} onclick={() => setFontSize('large')}>Large</button>
-          </div>
-        </fieldset>
-
-        <fieldset>
-          <legend>Feed density</legend>
-          <div class="segmented" role="group" aria-label="Feed density">
-            <button class:on={!prefs.density} aria-pressed={!prefs.density} style={seg(!prefs.density, 'density')} onclick={() => setDensity(null)}>Comfortable</button>
-            <button class:on={prefs.density === 'compact'} aria-pressed={prefs.density === 'compact'} style={seg(prefs.density === 'compact', 'density')} onclick={() => setDensity('compact')}>Compact</button>
-          </div>
-          <p class="hint">Compact tightens the paper lists to fit more on screen.</p>
-        </fieldset>
-
-        <fieldset>
-          <legend>Motion</legend>
-          <div class="segmented" role="group" aria-label="Motion">
-            <button class:on={!prefs.motion} aria-pressed={!prefs.motion} style={seg(!prefs.motion, 'motion')} onclick={() => setMotion(null)}>Follow system</button>
-            <button class:on={prefs.motion === 'reduced'} aria-pressed={prefs.motion === 'reduced'} style={seg(prefs.motion === 'reduced', 'motion')} onclick={() => setMotion('reduced')}>Reduced</button>
-          </div>
-          <p class="hint">Reduced stills the site's animations without touching your OS setting.</p>
-        </fieldset>
+        <!-- Theme, accent, text size, density and motion: the same controls the profile
+             page shows, so there is one implementation of them. -->
+        <AppearanceControls />
 
         <fieldset>
           <legend>Feed defaults</legend>
@@ -554,49 +458,6 @@
        clipping, so without this the pill shows squared corners mid-flight at the group's
        ends. */
     border-radius: var(--radius-full, 999px);
-  }
-  .swatches {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-  }
-  .swatch {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
-    padding: 0.4rem 0.8rem;
-    border: 1px solid var(--line, #e6e1d5);
-    border-radius: var(--radius-full, 999px);
-    background: var(--surface, #fff);
-    color: var(--muted, #5d6570);
-    font: inherit;
-    font-size: 0.85rem;
-    cursor: pointer;
-  }
-  .swatch.on {
-    border-color: var(--accent, #c2410c);
-    background: var(--accent-soft, #fef3c7);
-    color: var(--accent-ink, #78350f);
-    font-weight: 600;
-  }
-  /* The dots stay the light-theme accents in both themes: they are labels for a choice,
-     not samples of the current rendering. */
-  .dot {
-    width: 0.85rem;
-    height: 0.85rem;
-    border-radius: 999px;
-  }
-  .dot.amber {
-    background: #c2410c;
-  }
-  .dot.forest {
-    background: #15753a;
-  }
-  .dot.ocean {
-    background: #1d4ed8;
-  }
-  .dot.plum {
-    background: #7e22ce;
   }
   .sub {
     margin-bottom: 0.6rem;
