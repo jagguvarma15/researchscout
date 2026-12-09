@@ -10,6 +10,7 @@ import {
   highlightAt,
   inkBounds,
   loadHighlights,
+  localHighlightCounts,
   newId,
   rectFromDrag,
   saveHighlights,
@@ -305,6 +306,35 @@ describe('sweep', () => {
       removeItem: () => undefined,
     });
     expect(() => sweepHighlights()).not.toThrow();
+  });
+});
+
+describe('counting what this browser holds', () => {
+  const mark = (id: string): Highlight => ({
+    id,
+    page: 1,
+    color: 'amber',
+    text: 'a sentence',
+    rects: [{ x: 1, y: 2, w: 30, h: 4 }],
+  });
+
+  it('counts marks and the papers they are on', () => {
+    saveHighlights('arxiv:2401.00001', [mark('a'), mark('b')]);
+    saveHighlights('arxiv:2401.00002', [mark('c')]);
+    // Not a highlight key, and one that does not parse: neither counts for anything.
+    store.set('rs-prefs', '{"v":2}');
+    store.set('rs-highlights:arxiv:2401.00003', 'not json');
+    expect(localHighlightCounts()).toEqual({ marks: 3, papers: 2 });
+  });
+
+  it('is zero for an empty browser and for one that refuses storage', () => {
+    expect(localHighlightCounts()).toEqual({ marks: 0, papers: 0 });
+    vi.stubGlobal('localStorage', {
+      get length(): number {
+        throw new Error('denied');
+      },
+    });
+    expect(localHighlightCounts()).toEqual({ marks: 0, papers: 0 });
   });
 });
 
