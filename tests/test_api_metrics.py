@@ -108,3 +108,21 @@ def test_every_response_says_how_long_the_api_took() -> None:
         name, _, duration = header.partition(";dur=")
         assert name == "app"
         assert 0 <= float(duration) < 5000
+
+
+def test_search_timing_names_each_part_that_ran() -> None:
+    from researchscout.api.timing import search_timing
+
+    timings = {
+        "embed_ms": 11.24,
+        "legs_ms": 9.0,
+        "vector_ms": 2.4,
+        "lexical_ms": 0.86,
+        "hydrate_ms": 4.0,
+        "signals_ms": 1.7,
+        "rerank_ms": 0.0,
+    }
+    assert search_timing(timings) == (
+        "embed;dur=11.2, vector;dur=2.4, lexical;dur=0.9, hydrate;dur=4.0, signals;dur=1.7"
+    )
+    assert search_timing({}) == ""
