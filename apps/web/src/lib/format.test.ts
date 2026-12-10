@@ -3,11 +3,14 @@ import { describe, expect, it } from 'vitest';
 import {
   compact,
   countOf,
+  duration,
+  durationPair,
   exponent,
   humanDate,
   issueNumber,
   issueSummary,
   memberSince,
+  navLabel,
   readingBreakdown,
   readingSummary,
   timeAgo,
@@ -186,5 +189,51 @@ describe('countOf', () => {
     expect(countOf(1, 'paper')).toBe('1 paper');
     expect(countOf(0, 'paper')).toBe('0 papers');
     expect(countOf(9, 'paper')).toBe('9 papers');
+  });
+});
+
+describe('duration', () => {
+  it.each([
+    [0, '0 ms'],
+    [449.6, '450 ms'],
+    [999, '999 ms'],
+    [1000, '1.0 s'],
+    [1240, '1.2 s'],
+    [12_500, '12.5 s'],
+  ])('writes %d as %s', (ms, text) => {
+    expect(duration(ms)).toBe(text);
+  });
+
+  it('writes a dash for no number', () => {
+    expect(duration(null)).toBe('-');
+    expect(duration(undefined)).toBe('-');
+    expect(duration(Number.NaN)).toBe('-');
+  });
+});
+
+describe('durationPair', () => {
+  it('puts the slow tail in brackets', () => {
+    expect(durationPair(450, 1240)).toBe('450 ms (1.2 s)');
+  });
+
+  it('says the time once when there is no tail to add', () => {
+    expect(durationPair(450, null)).toBe('450 ms');
+    expect(durationPair(450, 450)).toBe('450 ms');
+  });
+
+  it('writes a dash when nothing was measured', () => {
+    expect(durationPair(null, 900)).toBe('-');
+  });
+});
+
+describe('navLabel', () => {
+  it('names the three kinds of page view', () => {
+    expect(navLabel('hard')).toBe('Full load');
+    expect(navLabel('soft')).toBe('Within the site');
+    expect(navLabel('restore')).toBe('Back or forward');
+  });
+
+  it('passes through a kind it does not know', () => {
+    expect(navLabel('prerender')).toBe('prerender');
   });
 });
