@@ -126,6 +126,30 @@ def test_papers_query_ranks(monkeypatch: pytest.MonkeyPatch) -> None:
     assert seen["use_rerank"] is False  # the feed stays on the fast first-stage path
 
 
+def test_a_search_says_where_its_time_went(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_retrieve(session: object, embedder: object, q: str, **kwargs: object) -> list:
+        timings = kwargs["timings"]
+        assert isinstance(timings, dict)
+        timings.update({"embed_ms": 12.0, "vector_ms": 3.5, "lexical_ms": 40.25, "legs_ms": 60.0})
+        return []
+
+    monkeypatch.setattr(papers_router, "retrieve", fake_retrieve)
+    response = _client().get("/v1/papers", params={"q": "transformers"})
+    assert response.status_code == 200
+    # Two header lines, which a client reads as one list: the parts, then the total.
+    entries = [entry.strip() for entry in response.headers["server-timing"].split(",")]
+    assert entries[:3] == ["embed;dur=12.0", "vector;dur=3.5", "lexical;dur=40.2"]
+    assert entries[-1].startswith("app;dur=")
+    assert len(entries) == 4
+
+
+def test_the_feed_carries_no_search_timing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(papers_router, "list_papers", lambda session, **kwargs: [])
+    monkeypatch.setattr(papers_router, "count_papers", lambda session, facets: 0)
+    header = _client().get("/v1/papers").headers["server-timing"]
+    assert header.startswith("app;dur=")
+
+
 def test_papers_forwards_facets_and_sort(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: dict[str, object] = {}
 
