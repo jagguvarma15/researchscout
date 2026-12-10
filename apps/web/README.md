@@ -37,6 +37,24 @@ network panel. `node scripts/perf-smoke.mjs` measures the same thing for a set o
 against a local build with an artificial delay on every API call (`PERF_API_DELAY_MS`,
 default 80).
 
+The API says on every response how long it spent itself (`Server-Timing: app;dur=`), and
+the page's header passes that on as one `app` entry: the slowest call of each round, added
+up. The total less that is the network between the two hosts plus the render.
+
+`src/lib/vitals.ts` is the same question asked from the reader's side. For a signed-in
+reader it records each page view - the route's template, never the address; a full load, a
+move inside the site, or back and forward; first byte, first and largest paint, and the
+server numbers above - and posts them to `/v1/metrics/pages`. The About page's Status
+section shows the result per route. The module is fetched when the browser is idle, so it
+is in no page's startup, and a 4xx from the API (an older API, the log switched off,
+a signed-out session) stops it for the rest of the visit.
+
+`node scripts/timing-smoke.mjs` (API up, after a build) makes a full load, moves inside
+the site and a step back, and reads what the module sent: the right template for each, no
+id or filter anywhere in it, a record still delivered from a page on its way out, and
+silence after a refusal. It keeps the posts in a proxy of its own, so it writes nothing to
+the database and runs against an API that does not have the route yet.
+
 Reads that carry no account token and are not under `/v1/me` - topics, digests, models,
 benchmarks, a paper and its neighborhood, searches - are held in process for
 `CATALOG_CACHE_TTL_MS` (default `30000`; `0` turns the cache off). The feed is never held:
