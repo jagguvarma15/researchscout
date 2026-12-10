@@ -5,6 +5,15 @@ Every release of ResearchScout, newest first.
 Generated from `apps/web/src/data/releases.ts` by `node scripts/changelog.mjs` in
 `apps/web`. Edit that file, not this one; the web tests fail when they differ.
 
+## 0.31.1 - 10 December 2026
+
+**Quicker searches**
+
+- A search for one broad word, such as "learning" or "model", no longer makes the database read most of its papers to answer. It ranks the newest few hundred matches, so these searches lean a little further toward recent papers. A longer search returns exactly what it did before.
+- Coming back to a search, changing a filter under it, or clicking a results link the site had already fetched ahead of you no longer repeats the slowest step of the search.
+- The server keeps more database connections ready, so a page that asks for several things at once does not wait for new ones to open.
+- Every search now reports how long each of its parts took, so a slow one can be traced to the part that was slow.
+
 ## 0.31.0 - 9 December 2026
 
 **The site times itself**
