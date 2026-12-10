@@ -148,3 +148,28 @@ export function timeAgo(iso: string | null | undefined, now: Date = new Date()):
 export function countOf(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? '' : 's'}`;
 }
+
+/** A time in milliseconds as a reader would say it: "450 ms", "1.2 s"; a dash for none. */
+export function duration(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms)) return '-';
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  return `${(ms / 1000).toFixed(1)} s`;
+}
+
+/** A typical time with the slow tail beside it: "450 ms (1.2 s)". */
+export function durationPair(
+  typical: number | null | undefined,
+  slow: number | null | undefined,
+): string {
+  if (typical === null || typical === undefined) return '-';
+  if (slow === null || slow === undefined || slow === typical) return duration(typical);
+  return `${duration(typical)} (${duration(slow)})`;
+}
+
+/** How a page view began, in the words the About page uses. */
+export function navLabel(nav: string): string {
+  if (nav === 'hard') return 'Full load';
+  if (nav === 'soft') return 'Within the site';
+  if (nav === 'restore') return 'Back or forward';
+  return nav;
+}
