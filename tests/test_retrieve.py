@@ -171,8 +171,27 @@ def test_supplied_query_vector_skips_the_embed_and_timings_fill(session: Session
 
     assert results and results[0].paper.title == "Recent"
     assert results[0].relevance is None  # rerank off in tests: scores are rank-based
-    assert set(timings) == {"embed_ms", "legs_ms", "rerank_ms"}
+    parts = {"vector_ms", "lexical_ms", "chunks_ms", "hydrate_ms", "signals_ms"}
+    assert set(timings) == {"embed_ms", "legs_ms", "rerank_ms"} | parts
     assert timings["embed_ms"] < 1.0  # nothing was embedded
+    # The parts are the same stretch as legs_ms, cut where one wait ends and the next begins.
+    assert sum(timings[part] for part in parts) == pytest.approx(timings["legs_ms"], abs=1.0)
+
+
+def test_a_repeated_query_is_embedded_once(session: Session) -> None:
+    embedder = _setup(session)
+    asked: list[str] = []
+    embed_query = embedder.embed_query
+
+    def counting(text: str) -> list[float]:
+        asked.append(text)
+        return embed_query(text)
+
+    embedder.embed_query = counting  # type: ignore[method-assign]
+    first = [item.paper.id for item in retrieve(session, embedder, "q", k=5, days=30)]
+    second = [item.paper.id for item in retrieve(session, embedder, "q", k=5, days=30)]
+    assert first == second and first
+    assert asked == ["q"]
 
 
 def test_scored_papers_carry_their_prior(session: Session) -> None:
