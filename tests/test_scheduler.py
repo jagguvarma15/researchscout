@@ -973,10 +973,67 @@ def test_the_report_slot_prunes_the_metric_ledgers(monkeypatch: pytest.MonkeyPat
         lambda session: pruned.append("feed"),
     )
     monkeypatch.setattr(
+        "researchscout.store.page_metrics.prune_page_metrics",
+        lambda session: pruned.append("pages"),
+    )
+    monkeypatch.setattr(
         "researchscout.store.events.prune_events",
         lambda session: pruned.append("events") or 0,
     )
 
     note = scheduler_mod._report(Settings())
     assert note == "window empty"
-    assert pruned == ["ask", "llm", "feed", "events"]
+    assert pruned == ["ask", "llm", "feed", "pages", "events"]
+
+
+def test_the_warm_task_exists_only_with_a_site_and_an_interval() -> None:
+    assert "warm" not in [t.name for t in build_tasks(Settings())]
+    assert "warm" not in [t.name for t in build_tasks(Settings(scheduler_warm_interval_sec=300))]
+    assert "warm" not in [t.name for t in build_tasks(Settings(site_url="https://site.example"))]
+    tasks = build_tasks(Settings(scheduler_warm_interval_sec=300, site_url="https://site.example"))
+    warm = tasks[-1]
+    assert warm.name == "warm" and warm.interval_sec == 300 and warm.at == ()
+
+
+def test_warming_asks_for_the_public_page_and_writes_no_ledger_row(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    import httpx
+
+    import researchscout.scheduler as scheduler_mod
+
+    asked: list[tuple[str, str]] = []
+
+    def fake_get(url: str, *, headers: dict[str, str], timeout: float) -> httpx.Response:
+        asked.append((url, headers["User-Agent"]))
+        return httpx.Response(200)
+
+    def no_ledger(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the warm task must not write to the run ledger")
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    monkeypatch.setattr(scheduler_mod, "_record_safely", no_ledger)
+    monkeypatch.setattr("researchscout.store.db.session_scope", no_ledger)
+    settings = Settings(scheduler_warm_interval_sec=300, site_url="https://site.example/")
+    warm = build_tasks(settings)[-1]
+    with caplog.at_level("INFO", logger="researchscout.scheduler"):
+        warm.run()
+    assert [url for url, _ in asked] == ["https://site.example/welcome"]
+    assert asked[0][1].startswith("researchscout/")
+    assert "answered 200" in caplog.text
+
+
+def test_a_site_that_does_not_answer_is_logged_not_raised(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    import httpx
+
+    import researchscout.scheduler as scheduler_mod
+
+    def down(url: str, **kwargs: object) -> httpx.Response:
+        raise httpx.ConnectTimeout("no route")
+
+    monkeypatch.setattr(httpx, "get", down)
+    with caplog.at_level("WARNING", logger="researchscout.scheduler"):
+        scheduler_mod._warm(Settings(site_url="https://site.example"))
+    assert "did not answer: ConnectTimeout" in caplog.text
