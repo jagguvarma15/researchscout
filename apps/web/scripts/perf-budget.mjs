@@ -7,6 +7,9 @@
 // - eager script: module scripts, modulepreloads, and the code of islands that hydrate on
 //   load, each followed through its static imports. Islands that wait (idle, visible,
 //   ondemand, media) are counted separately - they cost bytes but not the first paint.
+// - eager requests and steps: how many files that script is, and the longest chain of one
+//   file naming the next. A browser cannot ask for a file it has not been told about, so
+//   every step is a round trip that starts only when the one before it has finished.
 // - render-blocking CSS: every stylesheet link.
 // - font preloads: the woff2 files the page asks for up front.
 //
@@ -42,8 +45,18 @@ const BUDGETS = {
   // loads (lib/release-skew.ts) to make room at 50. Lowered from 50 to 49 when the
   // conversation thread left the search field's chunk: it is fetched the first time a
   // conversation is shown, by the field or by Scout's docked panel, and the page measures
-  // 48.2 with the dock's state and send rules added.
-  eagerJs: 49,
+  // 48.2 with the dock's state and send rules added. Lowered from 49 to 46.5 when the
+  // shared modules were gathered into two chunks (astro.config.mjs): sixteen files' worth
+  // of import and export statements went with them, and the page measures 45.9.
+  eagerJs: 46.5,
+  // Measured 9: the two scripts in the head, the three eager islands and the Svelte
+  // adapter, and the three files they share (the router, the runtime, the shell). It was
+  // 22 when every shared module had a chunk of its own. A new shared helper shows up here
+  // as one more request; put it in SHELL_MODULES if every page loads it, or keep it out of
+  // the eager islands if not.
+  eagerRequests: 10,
+  // Measured 3: a script, the shell it imports, the runtime the shell imports. It was 4.
+  eagerSteps: 3,
   // Measured 22.7 on the feed (layout + math + the feed's own), 10.5 on a page without
   // math. Raised from 22 when the feed gained its cards and table arrangements and the
   // split view: those are chosen before first paint, so their rules have to be in the
@@ -105,19 +118,42 @@ function gzipSize(urlPath) {
   return size;
 }
 
-// A chunk plus everything it imports statically. Dynamic import() is left out on purpose:
-// that code loads when something asks for it, which is the point of splitting it.
-function withStaticImports(urlPath, seen) {
-  if (seen.has(urlPath)) return;
-  seen.add(urlPath);
+// What a chunk imports statically. Dynamic import() is left out on purpose: that code
+// loads when something asks for it, which is the point of splitting it.
+const staticImports = new Map();
+function importsOf(urlPath) {
+  if (staticImports.has(urlPath)) return staticImports.get(urlPath);
+  const found = [];
+  staticImports.set(urlPath, found);
   const file = `${CLIENT_DIR}${urlPath}`;
-  if (!existsSync(file)) return;
+  if (!existsSync(file)) return found;
   const source = readFileSync(file, 'utf8');
   const dir = urlPath.slice(0, urlPath.lastIndexOf('/') + 1);
   const pattern = /(?:^|[;\s}])(?:import|export)\s*(?:[\w*${},\s]+from\s*)?["'](\.{1,2}\/[^"']+)["']/g;
   for (const match of source.matchAll(pattern)) {
-    withStaticImports(new URL(match[1], `http://x${dir}`).pathname, seen);
+    found.push(new URL(match[1], `http://x${dir}`).pathname);
   }
+  return found;
+}
+
+// A chunk plus everything it imports statically.
+function withStaticImports(urlPath, seen) {
+  if (seen.has(urlPath)) return;
+  seen.add(urlPath);
+  for (const next of importsOf(urlPath)) withStaticImports(next, seen);
+}
+
+// The longest chain that starts at this file: 1 for a file that imports nothing. Module
+// graphs here have no cycles between chunks, but a guard costs nothing.
+const chainLengths = new Map();
+function chainLength(urlPath, path = new Set()) {
+  if (chainLengths.has(urlPath)) return chainLengths.get(urlPath);
+  if (path.has(urlPath)) return 0;
+  path.add(urlPath);
+  const longest = 1 + Math.max(0, ...importsOf(urlPath).map((next) => chainLength(next, path)));
+  path.delete(urlPath);
+  chainLengths.set(urlPath, longest);
+  return longest;
 }
 
 function attr(tag, name) {
@@ -127,6 +163,7 @@ function attr(tag, name) {
 
 function measure(html) {
   const eager = new Set();
+  const eagerRoots = new Set();
   const deferred = new Set();
   const css = new Set();
   const fonts = [];
@@ -138,11 +175,15 @@ function measure(html) {
     if (!href) continue;
     if (rel === 'stylesheet') css.add(href);
     if (rel === 'modulepreload') withStaticImports(href, eager);
+    if (rel === 'modulepreload') eagerRoots.add(href);
     if (rel === 'preload' && attr(tag, 'as') === 'font') fonts.push(href);
   }
   for (const tag of html.match(/<script\b[^>]*>/g) ?? []) {
     const src = attr(tag, 'src');
-    if (src && attr(tag, 'type') === 'module') withStaticImports(src, eager);
+    if (src && attr(tag, 'type') === 'module') {
+      withStaticImports(src, eager);
+      eagerRoots.add(src);
+    }
   }
   for (const tag of html.match(/<astro-island\b[^>]*>/g) ?? []) {
     const directive = attr(tag, 'client') ?? 'load';
@@ -151,6 +192,7 @@ function measure(html) {
     for (const name of ['component-url', 'renderer-url', 'before-hydration-url']) {
       const url = attr(tag, name);
       if (url) withStaticImports(url, bucket);
+      if (url && bucket === eager) eagerRoots.add(url);
     }
   }
   // Code an eager island already pulled in is not paid for again by a deferred one.
@@ -160,6 +202,8 @@ function measure(html) {
   return {
     eagerFiles: [...eager].map((url) => [url, gzipSize(url)]).sort((a, b) => b[1] - a[1]),
     eagerJs: sum(eager) / 1024,
+    eagerRequests: eager.size,
+    eagerSteps: Math.max(0, ...[...eagerRoots].map((url) => chainLength(url))),
     deferredJs: sum(deferred) / 1024,
     blockingCss: sum(css) / 1024,
     fonts,
@@ -190,8 +234,8 @@ try {
   console.log('gzip kB; budgets: ' + JSON.stringify(BUDGETS));
   console.log('');
   console.log(
-    'page'.padEnd(12) + 'eager js'.padStart(9) + 'later js'.padStart(9) + 'css'.padStart(8) +
-      '  islands'.padEnd(34) + 'font preloads',
+    'page'.padEnd(12) + 'eager js'.padStart(9) + 'files'.padStart(7) + 'steps'.padStart(7) +
+      'later js'.padStart(10) + 'css'.padStart(8) + '  islands'.padEnd(34) + 'font preloads',
   );
   for (const path of PAGES) {
     const html = await fetch(`${BASE}${path}`).then((response) => response.text());
@@ -200,7 +244,8 @@ try {
       .map(([directive, count]) => `${directive} ${count}`)
       .join(', ');
     console.log(
-      path.padEnd(12) + kb(result.eagerJs) + '  ' + kb(result.deferredJs) + ' ' +
+      path.padEnd(12) + kb(result.eagerJs) + '  ' + String(result.eagerRequests).padStart(7) +
+        String(result.eagerSteps).padStart(7) + '   ' + kb(result.deferredJs) + ' ' +
         kb(result.blockingCss) + '  ' + islandText.padEnd(32) +
         (result.fonts.map((href) => href.split('/').pop()).join(', ') || 'none'),
     );
@@ -211,6 +256,8 @@ try {
     }
     const over = [];
     if (result.eagerJs > BUDGETS.eagerJs) over.push(`eager js ${result.eagerJs.toFixed(1)} > ${BUDGETS.eagerJs}`);
+    if (result.eagerRequests > BUDGETS.eagerRequests) over.push(`eager files ${result.eagerRequests} > ${BUDGETS.eagerRequests}`);
+    if (result.eagerSteps > BUDGETS.eagerSteps) over.push(`eager steps ${result.eagerSteps} > ${BUDGETS.eagerSteps}`);
     if (result.blockingCss > BUDGETS.blockingCss) over.push(`css ${result.blockingCss.toFixed(1)} > ${BUDGETS.blockingCss}`);
     if (result.eagerIslands > BUDGETS.eagerIslands) over.push(`eager islands ${result.eagerIslands} > ${BUDGETS.eagerIslands}`);
     if (!result.fonts.some((href) => REQUIRED_FONT_PRELOAD.test(href))) over.push('the latin text face is not preloaded');
