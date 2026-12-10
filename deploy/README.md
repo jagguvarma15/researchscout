@@ -100,6 +100,15 @@ On the Railway `api` service:
   for the rest of the visit). With it on, `GET /v1/system/status` carries a `pages` block
   and the about page a table: views and typical times per kind of page over seven days,
   kept ninety days.
+- `RS_LEXICAL_RANK_POOL` (default 400) - full-text search ranks only the newest this-many
+  matches. A common word matches a fifth of the corpus, and ranking all of it reads most of
+  the `papers` table for one search; the pool bounds that. A search for one broad word
+  returns somewhat different papers than it did when every match was ranked (newer ones);
+  anything with fewer matches than the pool is ranked exactly as before. `0` ranks every
+  match again.
+- `RS_DB_POOL_SIZE` (default 10) - connections the API keeps open to Postgres. One page
+  makes up to seven reads at once; the pool lends ten more past this number, but opens and
+  closes each of those per request.
 - Signal source credentials: `GITHUB_TOKEN` (then flip `code_adoption.enabled` in
   `config/sources.yaml` - the connector burns anonymous rate limits without it),
   `OPENALEX_API_KEY` (the citation fallback self-skips keyless), `BLUESKY_IDENTIFIER`
@@ -167,6 +176,14 @@ Run it before risky migrations.
   "API" under it is the network between the hosts or the render; with a large one, it is
   the API's own work, and every API response says how long that took in its
   `Server-Timing: app;dur=` header.
+- A search that feels slow: ask the API for it directly and read the same header, which on
+  a search names each part beside the total - `embed` (turning the query into a vector;
+  near zero when the same text was searched lately), `vector`, `lexical` and `chunks` (the
+  three lookups), `hydrate` (reading the papers found) and `signals` (their momentum).
+  `curl -s -o /dev/null -D - -H "x-rs-service-token: $RS_SERVICE_TOKEN"
+  "$RAILWAY_API_URL/v1/papers?q=learning" | grep -i server-timing`. A first search much
+  slower than its repeat, with the time spread over the lookups, is Postgres reading from
+  disk: see `SHOW shared_buffers;` on the `postgres` service.
 - With the DSNs configured, Sentry holds the tracebacks: backend task and request errors
   in the Python project, page-render and browser errors in the JavaScript one. LangSmith
   holds every LLM call's prompt, tokens, and latency. Both are documented in
