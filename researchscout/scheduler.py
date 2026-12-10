@@ -652,6 +652,7 @@ def _report(settings: Settings) -> str:
     from researchscout.store.feed_metrics import prune_feed_metrics
     from researchscout.store.lineage import prune_lineage
     from researchscout.store.llm_usage import prune_llm_usage
+    from researchscout.store.page_metrics import prune_page_metrics
     from researchscout.store.raw import prune_raw_items
     from researchscout.store.retention import effective_window_days
 
@@ -684,6 +685,8 @@ def _report(settings: Settings) -> str:
         prune_llm_usage(session)
     with session_scope() as session:
         prune_feed_metrics(session)
+    with session_scope() as session:
+        prune_page_metrics(session)
     with session_scope() as session:
         events_pruned = prune_events(session)
     if events_pruned:
@@ -764,6 +767,29 @@ def _health(settings: Settings) -> str:
     if previous_note is not None and _same_failure(previous_note, note):
         return _STILL_FAILING + note
     raise RuntimeError(note)
+
+
+def _warm(settings: Settings) -> None:
+    """Ask the site for its public page so its server stays warm.
+
+    The site's host stops a server nobody has asked anything of, and the next reader pays
+    for the start. This is the one task with no ledger row and no failure: it runs every
+    few minutes, a miss costs nothing, and the next one is minutes away - so it logs and
+    never raises, and the run history stays about the pipeline.
+    """
+    import httpx
+
+    from researchscout.useragent import default_headers
+
+    url = settings.site_url.rstrip("/") + "/welcome"
+    started = time.monotonic()
+    try:
+        response = httpx.get(url, headers=default_headers(), timeout=20.0)
+    except Exception as exc:  # a bad URL is as harmless here as a timeout
+        logger.warning("warm: %s did not answer: %s", url, exc.__class__.__name__)
+        return
+    elapsed_ms = (time.monotonic() - started) * 1000
+    logger.info("warm: %s answered %d in %.0f ms", url, response.status_code, elapsed_ms)
 
 
 def _record_safely(name: str, started: datetime, *, ok: bool, note: str = "") -> None:
@@ -972,4 +998,9 @@ def build_tasks(settings: Settings, *, heartbeat: Heartbeat | None = None) -> li
         ),
         task("health", settings.scheduler_health_interval_sec, partial(_health, settings), ()),
     ]
+    if settings.scheduler_warm_interval_sec > 0 and settings.site_url:
+        # Built bare, not through ``task``: no ledger rows for a ping every few minutes.
+        tasks.append(
+            Task("warm", settings.scheduler_warm_interval_sec, partial(_warm, settings), zone=zone)
+        )
     return tasks
