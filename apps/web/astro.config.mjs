@@ -1,5 +1,5 @@
 // @ts-check
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { defineConfig } from 'astro/config';
@@ -14,6 +14,7 @@ import icon from 'astro-icon';
 
 import { THEME_SCRIPT_HASH } from './src/lib/csp.js';
 import { usedIcons } from './src/lib/icon-names.js';
+import { withAssetCaching } from './src/lib/vercel-routes.js';
 
 // client:ondemand - idle hydration that keeps a click made before the island woke up.
 // The directive itself, and why it exists, is in src/directives/ondemand.ts.
@@ -29,6 +30,24 @@ const ondemand = {
     },
   },
 };
+
+// The Vercel adapter, with its route list corrected once it has been written: the cache
+// rule for hashed files belongs before the step that serves them (src/lib/vercel-routes.js
+// has the story). Wrapping the adapter's own hook, instead of adding an integration, is
+// what guarantees this runs after the file exists whatever order hooks are called in.
+function vercelWithAssetCaching() {
+  const adapter = vercel();
+  const written = adapter.hooks['astro:build:done'];
+  adapter.hooks['astro:build:done'] = async (options) => {
+    await written?.(options);
+    const file = fileURLToPath(new URL('./.vercel/output/config.json', import.meta.url));
+    if (!existsSync(file)) throw new Error(`vercel routes: ${file} was not written`);
+    const config = JSON.parse(readFileSync(file, 'utf8'));
+    config.routes = withAssetCaching(config.routes ?? []);
+    writeFileSync(file, JSON.stringify(config, null, '\t'));
+  };
+  return adapter;
+}
 
 // `RS_CHUNK_REPORT=<file> pnpm build` writes which source modules ended up in which browser
 // chunk, with each chunk's static and dynamic imports. It is how the groups below were
@@ -129,7 +148,7 @@ const CHUNK_GROUPS = [
 export default defineConfig({
   output: 'server',
 
-  adapter: process.env.VERCEL ? vercel() : node({ mode: 'standalone' }),
+  adapter: process.env.VERCEL ? vercelWithAssetCaching() : node({ mode: 'standalone' }),
 
   integrations: [
     svelte(),
