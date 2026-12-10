@@ -3,6 +3,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  appDuration,
+  appTime,
   countRounds,
   recordApiCall,
   serverTimingHeader,
@@ -105,5 +107,57 @@ describe('withServerTiming', () => {
 
   it('is a no-op outside any scope', () => {
     expect(() => recordApiCall('/v1/papers', performance.now())).not.toThrow();
+  });
+});
+
+describe('the API share of a render', () => {
+  const timed = (start: number, duration: number, app?: number): ApiMark => ({
+    ...mark(start, duration),
+    ...(app === undefined ? {} : { app }),
+  });
+
+  it('reads the app duration out of an API response header', () => {
+    expect(appDuration('app;dur=12.5')).toBe(12.5);
+    expect(appDuration('db;dur=3, app;dur=40.0')).toBe(40);
+    expect(appDuration('app;desc="x";dur=7')).toBe(7);
+  });
+
+  it('reads nothing from a header without one', () => {
+    for (const header of [null, undefined, '', 'total;dur=5', 'app', 'app;dur=abc', 'app;dur=-1']) {
+      expect(appDuration(header)).toBeUndefined();
+    }
+  });
+
+  it('takes the slowest call of a round, since that is what the reader waited for', () => {
+    expect(appTime([timed(0, 80, 30), timed(1, 60, 45), timed(2, 70, 10)])).toBe(45);
+  });
+
+  it('adds the rounds together', () => {
+    expect(appTime([timed(0, 80, 30), timed(100, 50, 20)])).toBe(50);
+  });
+
+  it('is unknown when no call said, and skips the ones that did not', () => {
+    expect(appTime([timed(0, 80), timed(1, 60)])).toBeNull();
+    expect(appTime([])).toBeNull();
+    expect(appTime([timed(0, 80, 30), timed(1, 60)])).toBe(30);
+  });
+
+  it('never counts a cached answer', () => {
+    expect(appTime([{ ...timed(0, 0.1, 30), cached: true }])).toBeNull();
+  });
+
+  it('puts the share in the header between the rounds and the total', () => {
+    expect(serverTimingHeader([timed(0, 80, 30.04)], 95)).toBe(
+      'api;desc="/v1/papers";dur=80.0, rounds;desc="1", app;dur=30.0, total;dur=95.0',
+    );
+  });
+
+  it('records the share with the call, but not for a cached one', async () => {
+    const { marks } = await withServerTiming(async () => {
+      recordApiCall('/v1/papers', performance.now(), false, 21.5);
+      recordApiCall('/v1/topics', performance.now(), true, 9);
+      recordApiCall('/v1/digests', performance.now());
+    });
+    expect(marks.map((entry) => entry.app)).toEqual([21.5, undefined, undefined]);
   });
 });
