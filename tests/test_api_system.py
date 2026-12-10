@@ -195,6 +195,33 @@ def test_status_reports_feed_usage(session: Session) -> None:
     assert body["feed"]["cache_hit_rate"] == pytest.approx(2 / 3)
 
 
+def test_status_reports_page_timings(session: Session) -> None:
+    from researchscout.store.page_metrics import PageTiming, record_pages
+
+    # Nobody has loaded a page yet: no block, so an old reader of the payload sees nothing new.
+    body = _client(session).get("/v1/system/status").json()
+    assert body["pages"] is None
+
+    record_pages(
+        session,
+        "abc123def456",
+        [
+            PageTiming(route="/", nav="hard", device="desktop", ttfb_ms=t, lcp_ms=t * 3)
+            for t in (100, 200, 300)
+        ]
+        + [PageTiming(route="/papers/:id", nav="soft", device="phone", ready_ms=150)],
+    )
+    session.commit()
+
+    pages = _client(session).get("/v1/system/status").json()["pages"]
+    assert pages["days"] == 7 and pages["views"] == 4
+    home, paper = pages["routes"]
+    assert (home["route"], home["nav"], home["views"]) == ("/", "hard", 3)
+    assert home["ttfb_p50_ms"] == 200 and home["lcp_p50_ms"] == 600
+    assert (paper["route"], paper["nav"]) == ("/papers/:id", "soft")
+    assert paper["ready_p50_ms"] == 150 and paper["lcp_p50_ms"] is None
+
+
 def test_status_reports_catalog_freshness(session: Session) -> None:
     from researchscout.store import catalog
     from researchscout.store.catalog import ModelUpsert
