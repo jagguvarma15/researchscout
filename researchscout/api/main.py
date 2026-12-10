@@ -19,6 +19,7 @@ from researchscout.api.routers import (
     highlights,
     keywords,
     me,
+    metrics,
     papers,
     profile,
     push,
@@ -32,6 +33,7 @@ from researchscout.api.routers import (
     webimport,
 )
 from researchscout.api.service_auth import service_token_middleware
+from researchscout.api.timing import ServerTimingMiddleware
 from researchscout.config import get_settings
 
 logger = logging.getLogger(__name__)
@@ -55,6 +57,9 @@ def create_app() -> FastAPI:
     app.add_middleware(GZipMiddleware, minimum_size=1024)
     # Before routing: with RS_SERVICE_TOKEN set, only callers carrying it get past the door.
     app.middleware("http")(service_token_middleware)
+    # Added last, so it wraps everything above: the number on the header is the whole of
+    # this process's share of a request, refusals at the door included.
+    app.add_middleware(ServerTimingMiddleware)
     app.include_router(papers.router, prefix="/v1")
     app.include_router(catalog.router, prefix="/v1")
     app.include_router(ask.router, prefix="/v1")
@@ -74,6 +79,7 @@ def create_app() -> FastAPI:
     app.include_router(account.router, prefix="/v1")
     app.include_router(views.router, prefix="/v1")
     app.include_router(events.router, prefix="/v1")
+    app.include_router(metrics.router, prefix="/v1")
     app.include_router(stream.router, prefix="/v1")
     app.include_router(webimport.router, prefix="/v1")
 
