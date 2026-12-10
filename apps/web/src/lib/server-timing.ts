@@ -19,6 +19,12 @@ export interface ApiMark {
   duration: number;
   /** True when the answer came from the in-process catalog cache instead of the network. */
   cached: boolean;
+  /**
+   * The API's own share of `duration`, from the `app` entry of its Server-Timing header.
+   * The rest is the network between the two hosts. Absent for a cached answer, a failed
+   * request, and an API too old to send it.
+   */
+  app?: number;
 }
 
 interface Scope {
@@ -37,17 +43,50 @@ export async function withServerTiming<T>(
   return { result, marks: scope.marks, total: performance.now() - scope.origin };
 }
 
-/** Note one API call. `startedAt` is a performance.now() reading taken before the call. */
-export function recordApiCall(path: string, startedAt: number, cached = false): void {
+/**
+ * Note one API call. `startedAt` is a performance.now() reading taken before the call;
+ * `app` is what the API said it spent itself, when it said.
+ */
+export function recordApiCall(path: string, startedAt: number, cached = false, app?: number): void {
   const scope = storage.getStore();
   if (!scope) return;
   const bare = path.split('?')[0] ?? path;
-  scope.marks.push({
+  const mark: ApiMark = {
     path: bare,
     start: startedAt - scope.origin,
     duration: performance.now() - startedAt,
     cached,
-  });
+  };
+  if (!cached && app !== undefined) mark.app = app;
+  scope.marks.push(mark);
+}
+
+/** The `app` duration in an API response's Server-Timing header, if it carries one. */
+export function appDuration(header: string | null | undefined): number | undefined {
+  if (!header) return undefined;
+  for (const entry of header.split(',')) {
+    const [name, ...fields] = entry.split(';').map((part) => part.trim());
+    if (name !== 'app') continue;
+    const dur = fields.find((field) => field.startsWith('dur='));
+    const value = dur ? Number(dur.slice(4)) : NaN;
+    return Number.isFinite(value) && value >= 0 ? value : undefined;
+  }
+  return undefined;
+}
+
+// The calls grouped into sequential rounds: overlapping calls share one, and a call that
+// starts only after everything before it has finished opens the next. Cached reads cost no
+// hop and are left out.
+function roundsOf(marks: readonly ApiMark[]): ApiMark[][] {
+  const live = marks.filter((mark) => !mark.cached).sort((a, b) => a.start - b.start);
+  const rounds: ApiMark[][] = [];
+  let frontier = -Infinity;
+  for (const mark of live) {
+    if (mark.start >= frontier) rounds.push([]);
+    rounds[rounds.length - 1]!.push(mark);
+    frontier = Math.max(frontier, mark.start + mark.duration);
+  }
+  return rounds;
 }
 
 /**
@@ -58,17 +97,31 @@ export function recordApiCall(path: string, startedAt: number, cached = false): 
  * are left out.
  */
 export function countRounds(marks: readonly ApiMark[]): number {
-  const live = marks.filter((mark) => !mark.cached).sort((a, b) => a.start - b.start);
-  let rounds = 0;
-  let frontier = -Infinity;
-  for (const mark of live) {
-    if (mark.start >= frontier) rounds += 1;
-    frontier = Math.max(frontier, mark.start + mark.duration);
-  }
-  return rounds;
+  return roundsOf(marks).length;
 }
 
-/** The header value: one `api` entry per call, then the round count and the render total. */
+/**
+ * How much of the render's waiting was the API's own work: the slowest self-reported time
+ * in each round, added up - the reader waits for the slowest call of a round, not for all of
+ * them. The page's total less this is the network between the hosts plus the render itself.
+ * Null when no call reported a time (an older API, or every answer from the cache).
+ */
+export function appTime(marks: readonly ApiMark[]): number | null {
+  let total = 0;
+  let known = false;
+  for (const round of roundsOf(marks)) {
+    const times = round.flatMap((mark) => (mark.app === undefined ? [] : [mark.app]));
+    if (times.length === 0) continue;
+    known = true;
+    total += Math.max(...times);
+  }
+  return known ? total : null;
+}
+
+/**
+ * The header value: one `api` entry per call, then the round count, the API's own share
+ * when it is known, and the render total.
+ */
 export function serverTimingHeader(marks: readonly ApiMark[], total: number): string {
   const entries = marks.map((mark) => {
     // A path is ASCII by construction, but quotes and backslashes would break the
@@ -77,6 +130,8 @@ export function serverTimingHeader(marks: readonly ApiMark[], total: number): st
     return `${mark.cached ? 'cache' : 'api'};desc="${label}";dur=${mark.duration.toFixed(1)}`;
   });
   entries.push(`rounds;desc="${countRounds(marks)}"`);
+  const app = appTime(marks);
+  if (app !== null) entries.push(`app;dur=${app.toFixed(1)}`);
   entries.push(`total;dur=${total.toFixed(1)}`);
   return entries.join(', ');
 }
