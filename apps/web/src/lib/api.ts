@@ -3,7 +3,7 @@
 // shelf and say so; the remaining helpers return null on any failure, which reads as a
 // quietly degraded page rather than a 500 when the API is down.
 
-import { recordApiCall } from './server-timing';
+import { appDuration, recordApiCall } from './server-timing';
 import type { PaperVersions } from './versions';
 import type { SavedViewList } from './views';
 
@@ -452,6 +452,26 @@ export interface FeedStats {
   cache_hit_rate: number | null;
 }
 
+export interface PageRouteStats {
+  /** The route's template, such as /papers/:id. */
+  route: string;
+  nav: 'hard' | 'soft' | 'restore';
+  views: number;
+  ttfb_p50_ms: number | null;
+  lcp_p50_ms: number | null;
+  lcp_p95_ms: number | null;
+  ready_p50_ms: number | null;
+  ready_p95_ms: number | null;
+  server_p50_ms: number | null;
+  api_p50_ms: number | null;
+}
+
+export interface PageStats {
+  days: number;
+  views: number;
+  routes: PageRouteStats[];
+}
+
 export interface SystemStatus {
   version: string;
   build_sha: string | null;
@@ -471,6 +491,8 @@ export interface SystemStatus {
   llm?: LlmStats | null;
   // For You render latency over the last week; null when nothing rendered (or an older API).
   feed?: FeedStats | null;
+  // Page load timings from readers' browsers; null when none arrived (or an older API).
+  pages?: PageStats | null;
   // When the catalogue and topics were last rebuilt; null when empty (or an older API).
   catalog?: CatalogFreshness | null;
 }
@@ -647,6 +669,8 @@ interface ApiAnswer {
   status: number | null;
   /** The parsed body of a successful answer; null otherwise. */
   body: unknown;
+  /** Milliseconds the API says it spent on this answer itself, when it says. */
+  app?: number;
 }
 
 interface ApiOptions {
@@ -678,8 +702,9 @@ async function requestApi(path: string, token?: string | null): Promise<ApiAnswe
       headers: apiHeaders(token),
       signal: AbortSignal.timeout(CATALOG_TIMEOUT_MS),
     });
-    if (!response.ok) return { ok: false, status: response.status, body: null };
-    return { ok: true, status: response.status, body: await response.json() };
+    const app = appDuration(response.headers.get('server-timing'));
+    if (!response.ok) return { ok: false, status: response.status, body: null, app };
+    return { ok: true, status: response.status, body: await response.json(), app };
   } catch {
     return { ok: false, status: null, body: null };
   }
@@ -706,7 +731,7 @@ async function apiGet(
   const ttl = live ? 0 : catalogCacheTtl();
   if (ttl === 0) {
     const answer = await requestApi(path, token);
-    recordApiCall(path, startedAt);
+    recordApiCall(path, startedAt, false, answer.app);
     return answer;
   }
 
@@ -726,7 +751,7 @@ async function apiGet(
     inFlight.set(path, pending);
   }
   const answer = await pending;
-  recordApiCall(path, startedAt);
+  recordApiCall(path, startedAt, false, answer.app);
   return { ...answer, body: structuredClone(answer.body) };
 }
 
