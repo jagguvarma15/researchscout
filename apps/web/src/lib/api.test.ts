@@ -8,6 +8,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { withServerTiming } from './server-timing';
 import {
   catalogMessage,
   clearCatalogCache,
@@ -35,10 +36,16 @@ import {
   formatScore,
 } from './api';
 
-function respondWith(body: unknown, ok = true, status = 200) {
+function respondWith(
+  body: unknown,
+  ok = true,
+  status = 200,
+  headers: Record<string, string> = {},
+) {
   return vi.fn().mockResolvedValue({
     ok,
     status,
+    headers: new Headers(headers),
     json: () => Promise.resolve(body),
   });
 }
@@ -567,7 +574,12 @@ describe('the catalog cache', () => {
     });
     const fetchMock = vi.fn().mockImplementation(async () => {
       await gate;
-      return { ok: true, status: 200, json: () => Promise.resolve({ items: [{ id: 7 }] }) };
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: () => Promise.resolve({ items: [{ id: 7 }] }),
+      };
     });
     vi.stubGlobal('fetch', fetchMock);
     const both = Promise.all([fetchTopics(), fetchTopics()]);
@@ -594,5 +606,35 @@ describe('the catalog cache', () => {
     await fetchSystemStatus();
     await fetchSystemStatus();
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('what the API says it spent', () => {
+  beforeEach(() => {
+    clearCatalogCache();
+  });
+
+  it('is recorded with the call it came from', async () => {
+    vi.stubGlobal('fetch', respondWith({ items: [] }, true, 200, { 'server-timing': 'app;dur=18.5' }));
+    const { marks } = await withServerTiming(() => fetchTopics());
+    expect(marks.map((mark) => [mark.path, mark.app])).toEqual([['/v1/topics', 18.5]]);
+  });
+
+  it('is recorded for a failed answer too, and left out when the API does not say', async () => {
+    vi.stubGlobal('fetch', respondWith(null, false, 503, { 'server-timing': 'app;dur=4.0' }));
+    const failed = await withServerTiming(() => fetchSeenIds('token-abc'));
+    expect(failed.marks[0]?.app).toBe(4);
+
+    vi.stubGlobal('fetch', respondWith({ items: [] }));
+    const silent = await withServerTiming(() => fetchTopics());
+    expect(silent.marks[0]?.app).toBeUndefined();
+  });
+
+  it('is not claimed by an answer that came from the cache', async () => {
+    vi.stubGlobal('fetch', respondWith({ items: [] }, true, 200, { 'server-timing': 'app;dur=18.5' }));
+    await fetchTopics();
+    const { marks } = await withServerTiming(() => fetchTopics());
+    expect(marks[0]?.cached).toBe(true);
+    expect(marks[0]?.app).toBeUndefined();
   });
 });
