@@ -865,6 +865,58 @@ class FeedStats(BaseModel):
     cache_hit_rate: float | None
 
 
+# Ten minutes is far past any real load; a larger number is a broken clock, not a slow page.
+_Ms = Annotated[int, Field(ge=0, le=600_000)]
+
+
+class PageTimingIn(BaseModel):
+    """One page view as the browser timed it. A template for the route, never a real path."""
+
+    # Lowercase words, slashes and :placeholders only: an id or a search cannot fit the shape.
+    route: str = Field(pattern=r"^/[a-z:/-]{0,47}$")
+    nav: Literal["hard", "soft", "restore"]
+    device: Literal["phone", "desktop"]
+    web: str | None = Field(default=None, pattern=r"^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$")
+    ttfb_ms: _Ms | None = None
+    fcp_ms: _Ms | None = None
+    lcp_ms: _Ms | None = None
+    ready_ms: _Ms | None = None
+    server_ms: _Ms | None = None
+    api_ms: _Ms | None = None
+    api_rounds: int | None = Field(default=None, ge=0, le=100)
+
+
+class PageTimingBatch(BaseModel):
+    pages: list[PageTimingIn] = Field(min_length=1, max_length=20)
+
+
+class PageTimingAck(BaseModel):
+    stored: int
+
+
+class PageRouteStats(BaseModel):
+    """One route and navigation kind: how many views, and how long they took."""
+
+    route: str
+    nav: str
+    views: int
+    ttfb_p50_ms: int | None
+    lcp_p50_ms: int | None
+    lcp_p95_ms: int | None
+    ready_p50_ms: int | None
+    ready_p95_ms: int | None
+    server_p50_ms: int | None
+    api_p50_ms: int | None
+
+
+class PageStats(BaseModel):
+    """Page load timings from readers' browsers over a recent window."""
+
+    days: int
+    views: int
+    routes: list[PageRouteStats]
+
+
 class LlmPurposeCalls(BaseModel):
     """One purpose's share of today's model spend."""
 
@@ -928,6 +980,8 @@ class SystemStatus(BaseModel):
     llm: LlmStats | None = None
     # For You render latency over the last week (None when nothing was rendered).
     feed: FeedStats | None = None
+    # Page load timings from readers' browsers over the last week (None when none arrived).
+    pages: PageStats | None = None
     # When the model/benchmark catalogue and the topics were last rebuilt (None when empty).
     catalog: CatalogFreshnessInfo | None = None
 
