@@ -36,20 +36,25 @@ def _fresh_llm_usage() -> Iterator[None]:
 
 @pytest.fixture(autouse=True)
 def _fresh_foryou_caches() -> Iterator[None]:
-    """Empty the per-user profile cache and interest-vector cache around every test.
+    """Empty the per-user profile cache and the vector caches around every test.
 
     The integration suite shares one process, so a TRUNCATE cleans the DB but not these
     in-process caches; and stub embedders reuse a model id across tests with different vectors,
-    so a stale interest vector would leak between them.
+    so a stale interest vector would leak between them. The query-vector cache is keyed by
+    embedder instance and cannot leak that way; it is emptied so a test never depends on
+    what an earlier one searched for.
     """
+    from researchscout.embed.query_cache import clear_query_cache
     from researchscout.retrieve import profile_cache
     from researchscout.retrieve.personalize import clear_interest_cache
 
     profile_cache.clear()
     clear_interest_cache()
+    clear_query_cache()
     yield
     profile_cache.clear()
     clear_interest_cache()
+    clear_query_cache()
 
 
 @pytest.fixture(autouse=True)
