@@ -87,9 +87,12 @@ Four rules keep the numbers where they are:
   page, so only what every page already loads belongs there. `RS_CHUNK_REPORT=<file> pnpm
   build` writes which module landed in which chunk.
 
-Hashed files under `/_astro/` are served `immutable` for a year (`vercel.json`); the
-adapter writes the same rule itself, but after the route that serves static files, where
-it never applies. A new release changes the names, so nothing is ever stale.
+Hashed files under `/_astro/` are served `immutable` for a year. The Vercel adapter
+writes that rule itself, but after the step of its route list that serves static files,
+where it never applies; `astro.config.mjs` moves it ahead once the adapter has written
+`.vercel/output/config.json` (`src/lib/vercel-routes.js`, pinned by a test). The icons
+and the manifest get a day, and `sw.js` is still checked on every visit. A new release
+changes the hashed names, so nothing is ever stale.
 
 **The server's own start** is held down the same way, because on Vercel the first visitor
 after an idle spell waits for it. Only the icons the source names are bundled
