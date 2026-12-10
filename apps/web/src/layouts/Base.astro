@@ -24,6 +24,7 @@ import TermsGate from '../components/TermsGate.svelte';
 import ThemeToggle from '../components/ThemeToggle.svelte';
 import { MIN_API_VERSION, RELEASES } from '../data/releases';
 import { type Account } from '../lib/api';
+import { gateEnabled } from '../lib/gate';
 import { ownerTag } from '../lib/owner';
 import { accountPrefsAttribute } from '../lib/prefs';
 import { THEME_SCRIPT } from '../lib/theme-script.js';
@@ -57,6 +58,9 @@ const { title, account: accountFromPage, serif = false } = Astro.props;
 const pageTitle = title ? `${title} — ResearchScout` : 'ResearchScout';
 
 const user = Astro.locals.user;
+// The proxy answers a visitor the members' gate has not let in with 401, so the footer does
+// not ask for the status on their pages: the refusal would read as an outage.
+const statusReadable = !gateEnabled() || Astro.locals.approved;
 // Only signed-in people can owe an acceptance, and asking the API here (rather than from the
 // browser) means the dialog is either in the first paint or absent - never a flash.
 // The read itself started in the middleware, before this page's own frontmatter ran, so by
@@ -233,7 +237,13 @@ const webSha = process.env.VERCEL_GIT_COMMIT_SHA ?? null;
             Copyright (c) 2026 Jagadesh Varma. MIT licensed. Metadata from arXiv under CC0; data
             from Semantic Scholar.
           </p>
-          <FooterStatus client:idle web={webVersion} webSha={webSha} needsApi={MIN_API_VERSION} />
+          <FooterStatus
+            client:idle
+            web={webVersion}
+            webSha={webSha}
+            needsApi={MIN_API_VERSION}
+            ask={statusReadable}
+          />
         </div>
         <p class="footer-links">
           <a href="/about">About</a>
