@@ -14,12 +14,16 @@
     web = '',
     webSha = null,
     needsApi = '',
+    ask = true,
   }: {
     /* This build's version, and its commit where the host stamps one. */
     web?: string;
     webSha?: string | null;
     /* The oldest API this build works against. */
     needsApi?: string;
+    /* False where the answer is known to be a refusal: a visitor the members' gate has not
+       let in yet is told 401, and "the status endpoint is unreachable" would be untrue. */
+    ask?: boolean;
   } = $props();
 
   let line = $state('');
@@ -40,6 +44,7 @@
   }
 
   $effect(() => {
+    if (!ask) return;
     let cancelled = false;
     fetch('/api/system/status')
       .then((res) => {
