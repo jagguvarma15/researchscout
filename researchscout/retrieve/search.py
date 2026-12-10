@@ -40,6 +40,7 @@ from sqlalchemy.orm import Session
 
 from researchscout.config import get_settings
 from researchscout.embed.base import Embedder
+from researchscout.embed.query_cache import cached_query_vector
 from researchscout.rerank import Candidate, get_reranker, rerank
 from researchscout.schema import Paper
 from researchscout.score import breakthrough_many
@@ -68,6 +69,10 @@ class ScoredPaper:
     prior: float = 1.0
 
 
+def _ms(since: float, until: float) -> float:
+    return round((until - since) * 1000.0, 1)
+
+
 def _recency_weight(published_at: datetime, half_life_days: float) -> float:
     age_days = max((datetime.now(UTC) - published_at).total_seconds() / 86400.0, 0.0)
     return math.exp(-age_days / half_life_days)
@@ -93,8 +98,10 @@ def retrieve(
     it. The hard freshness window applies unless the facets already bound time (a year/month
     window replaces it). ``use_rerank=False`` skips the cross-encoder pass regardless of the
     ``RS_RERANK_ENABLED`` flag (the None reranker path is a pure pass-through). A caller that
-    already embedded the query passes ``query_vector`` to skip the duplicate embed; a
-    ``timings`` dict, when given, is filled with embed_ms/legs_ms/rerank_ms.
+    already embedded the query passes ``query_vector`` to skip the duplicate embed, and a
+    query this embedder has seen lately is answered from memory (embed/query_cache.py); a
+    ``timings`` dict, when given, is filled with embed_ms/legs_ms/rerank_ms, and with the
+    parts legs_ms is made of: vector_ms, lexical_ms, chunks_ms, hydrate_ms and signals_ms.
     """
     settings = get_settings()
     if facets is None:
@@ -105,16 +112,18 @@ def retrieve(
 
     started = time.perf_counter()
     if query_vector is None:
-        query_vector = embedder.embed_query(query)
+        query_vector = cached_query_vector(embedder, query)
     embed_done = time.perf_counter()
     vector_hits = vector_search(
         session, query_vector, model_id=embedder.model_id, k=_LEG_K, where=where
     )
+    vector_done = time.perf_counter()
     try:
         lexical_hits = lexical_search(session, query, k=_LEG_K, where=where)
     except SQLAlchemyError:
         session.rollback()
         lexical_hits = []
+    lexical_done = time.perf_counter()
     chunk_hits: list[tuple[str, float]] = []
     if settings.chunk_retrieval:
         try:
@@ -123,6 +132,7 @@ def retrieve(
             )
         except SQLAlchemyError:
             session.rollback()
+    chunks_done = time.perf_counter()
 
     fused: dict[str, float] = {}
     for hits in (vector_hits, lexical_hits, chunk_hits):
@@ -133,7 +143,9 @@ def retrieve(
     distances = {**dict(chunk_hits), **dict(vector_hits)}
     # Hydrate every fused candidate in three grouped queries, not one round-trip per paper.
     papers = get_papers(session, list(fused))
+    hydrate_done = time.perf_counter()
     boosts = breakthrough_many(session, list(papers))
+    signals_done = time.perf_counter()
     candidates: list[Candidate] = []
     lookup: dict[str, tuple[Paper, float, float]] = {}
     for paper_id, rrf_score in fused.items():
@@ -156,9 +168,15 @@ def retrieve(
     reranker = get_reranker() if use_rerank else None
     ranked = rerank(query, candidates, reranker, top_n=max(settings.rerank_top_n, k))
     if timings is not None:
-        timings["embed_ms"] = round((embed_done - started) * 1000.0, 1)
-        timings["legs_ms"] = round((legs_done - embed_done) * 1000.0, 1)
-        timings["rerank_ms"] = round((time.perf_counter() - legs_done) * 1000.0, 1)
+        timings["embed_ms"] = _ms(started, embed_done)
+        timings["legs_ms"] = _ms(embed_done, legs_done)
+        timings["rerank_ms"] = _ms(legs_done, time.perf_counter())
+        # The same stretch as legs_ms, split by what was being waited on.
+        timings["vector_ms"] = _ms(embed_done, vector_done)
+        timings["lexical_ms"] = _ms(vector_done, lexical_done)
+        timings["chunks_ms"] = _ms(lexical_done, chunks_done)
+        timings["hydrate_ms"] = _ms(chunks_done, hydrate_done)
+        timings["signals_ms"] = _ms(hydrate_done, signals_done)
     return [
         ScoredPaper(
             paper=lookup[key][0],
