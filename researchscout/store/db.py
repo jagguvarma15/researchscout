@@ -34,6 +34,10 @@ def engine() -> Engine:
             # And retire them on a timer regardless, so a connection is never older than the
             # shortest idle timeout anything between here and the database is likely to have.
             pool_recycle=1800,
+            # Enough to answer one page's parallel reads from connections that are already
+            # open. Past this the pool still lends up to ten more, but each of those is
+            # opened for the request and closed after it.
+            pool_size=get_settings().db_pool_size,
         )
     return _engine
 
