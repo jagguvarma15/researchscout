@@ -54,7 +54,12 @@ preloaded; CI runs it after the build and fails a page that goes over. `--report
 the table without failing, `--verbose` lists each eager script. The budgets sit a little
 above today's numbers, so raising one is a decision made in a commit.
 
-Three rules keep the numbers where they are:
+It also counts the files that eager script arrives as, and the longest chain of one file
+naming the next: a browser cannot ask for a file it has not been told about, so each step
+is a round trip that waits for the one before. Both have budgets too (9 files in 3 steps
+today, down from 22 in 4).
+
+Four rules keep the numbers where they are:
 
 - **Save buttons are markup.** `src/components/SaveButton.astro` renders a plain
   `button[data-save]` with its state in `aria-pressed`; one delegated listener
@@ -73,6 +78,26 @@ Three rules keep the numbers where they are:
   `serif`. Panels that are fetched later bring their rules with them: as text adopted by
   the document (`lib/lazy-styles.ts`) or compiled into the component (see the Scout
   section).
+
+- **Shared code travels together.** Left alone, the bundler gives every module that two
+  islands share a chunk of its own, and the layout's islands share many small ones.
+  `astro.config.mjs` gathers them into two: `runtime` (Svelte, which changes with the
+  dependency and so stays cached across releases) and `shell` (the site's own shared
+  code, listed by file in `SHELL_MODULES`). A module in that list is fetched by every
+  page, so only what every page already loads belongs there. `RS_CHUNK_REPORT=<file> pnpm
+  build` writes which module landed in which chunk.
+
+Hashed files under `/_astro/` are served `immutable` for a year (`vercel.json`); the
+adapter writes the same rule itself, but after the route that serves static files, where
+it never applies. A new release changes the names, so nothing is ever stale.
+
+**The server's own start** is held down the same way, because on Vercel the first visitor
+after an idle spell waits for it. Only the icons the source names are bundled
+(`src/lib/icon-names.js` scans `src/` for `lucide:` names; the whole set is 700 kB), and
+`src/lib/sentry-server.ts` imports its SDK on the first error instead of at start.
+`node scripts/cold-start.mjs` (after a build) times process start to first byte over
+several runs; compare two builds with it, since this machine is faster than a serverless
+instance.
 
 `node scripts/hydration-smoke.mjs` (API up, after a build) presses each deferred panel
 before its code has arrived and checks it still opens once, that the panels wake on their
