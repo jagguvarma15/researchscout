@@ -3,6 +3,7 @@ import EmptyState from '../components/EmptyState.astro';
 import Base from '../layouts/Base.astro';
 import { MIN_API_VERSION, RELEASES } from '../data/releases';
 import { fetchSources, fetchSystemStatus } from '../lib/api';
+import { duration, durationPair, navLabel } from '../lib/format';
 import { apiTooOld, skewMessage, versionStamp } from '../lib/release-skew';
 
 // The table is served from the live source registry, so this page states what is actually
@@ -34,6 +35,9 @@ const apiBehind = apiTooOld(status?.version, MIN_API_VERSION);
 // Every field is read defensively: on a deploy the web ships before the backend image is
 // rebuilt, so this page must render against an older API payload missing the new blocks.
 const recentRuns = status?.runs?.slice(0, 6) ?? [];
+// How long pages took in readers' own browsers (lib/vitals.ts), busiest routes first.
+const pageTimings = status?.pages ?? null;
+const pageRows = pageTimings?.routes.slice(0, 12) ?? [];
 const scheduleGroups = status?.schedule ?? [];
 const healthChecks = [
   ...(status?.health ?? []),
@@ -392,6 +396,49 @@ const healthChecks = [
                 ))}
               </ul>
             )}
+            {pageTimings && pageRows.length > 0 && (
+              <p class="timings-note" id="timings-note">
+                How long pages took in readers' browsers over the last {pageTimings.days} days,
+                from {pageTimings.views.toLocaleString('en-US')} page views. Each time is the
+                median, with the slowest one in twenty in brackets.
+              </p>
+            )}
+            {pageTimings && pageRows.length > 0 && (
+              <div class="table-scroll timings-scroll">
+                <table class="sources timings" aria-describedby="timings-note">
+                  <thead>
+                    <tr>
+                      <th scope="col">Page</th>
+                      <th scope="col">Views</th>
+                      <th scope="col">First byte</th>
+                      <th scope="col">Largest paint</th>
+                      <th scope="col">Ready</th>
+                      <th scope="col">Server</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pageRows.map((row) => (
+                      <tr>
+                        <th scope="row">
+                          {row.route}
+                          <span class="kind">{navLabel(row.nav)}</span>
+                        </th>
+                        <td>{row.views.toLocaleString('en-US')}</td>
+                        <td>{duration(row.ttfb_p50_ms)}</td>
+                        <td>{durationPair(row.lcp_p50_ms, row.lcp_p95_ms)}</td>
+                        <td>{durationPair(row.ready_p50_ms, row.ready_p95_ms)}</td>
+                        <td>
+                          {duration(row.server_p50_ms)}
+                          {row.api_p50_ms !== null && (
+                            <span class="kind">API {duration(row.api_p50_ms)}</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
             {recentRuns.length > 0 && (
               <div class="table-scroll">
                 <table class="sources runs">
@@ -614,6 +661,31 @@ const healthChecks = [
   .check-detail {
     color: var(--muted);
     font-size: var(--text-sm);
+  }
+  /* Page timings. The sentence that says what the numbers are sits outside the table: a
+     caption is as wide as the table, and on a phone the table scrolls sideways. */
+  .timings-note {
+    max-width: 62ch;
+    margin: 1.4rem auto 0;
+    color: var(--muted);
+    font-size: var(--text-sm);
+    line-height: 1.6;
+    text-align: center;
+  }
+  .timings-scroll {
+    margin-top: 0.6rem;
+  }
+  /* Sized by its content, not in fixed shares: "144 ms (1.2 s)" must stay on one line. */
+  .sources.timings {
+    table-layout: auto;
+  }
+  .sources.timings th,
+  .sources.timings td {
+    padding-inline: 0.75rem;
+    white-space: nowrap;
+  }
+  .timings td {
+    font-variant-numeric: tabular-nums;
   }
   /* The runs table narrows the source proportions: notes carry the width. */
   .runs .run-note {
