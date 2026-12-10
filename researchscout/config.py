@@ -143,6 +143,11 @@ class Settings(BaseSettings):
     scheduler_catalog_interval_sec: int = 86400
     scheduler_health_interval_sec: int = 1800
     scheduler_tick_sec: int = 30
+    # Keep the site's server warm: every this-many seconds the scheduler asks the site at
+    # ``site_url`` for its public page, so a reader arriving after a quiet hour does not
+    # wait on a cold start. 0 (the default) or an empty ``site_url`` = no requests at all.
+    scheduler_warm_interval_sec: int = 0
+    site_url: str = ""
     # Touched by the scheduler on every tick and between long-running items; a container
     # healthcheck reads the file's age to tell a live loop from a wedged one. Empty = off.
     scheduler_heartbeat_path: str = ""
@@ -217,6 +222,11 @@ class Settings(BaseSettings):
     # papers never surface. Rides the v2 clustering, so it only takes effect with
     # foryou_centroids >= 1; off keeps the profile to saves and interests exactly as before.
     foryou_events: bool = False
+    # Page load timings sent by readers' browsers (store/page_metrics.py): route template,
+    # navigation kind and milliseconds, under the hashed owner tag. On by default - the
+    # status payload and the About page read them; false answers 404 and the site stops
+    # sending for the visit.
+    page_metrics: bool = True
     # Server-side sync of reader highlights. Off (the default) leaves marks purely in the
     # browser exactly as before and 404s the endpoints; on, the reader mirrors each paper's
     # marks to the account so they survive a device change and the local sweep.
