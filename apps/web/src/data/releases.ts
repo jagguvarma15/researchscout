@@ -34,6 +34,17 @@ export const MIN_API_VERSION = '0.23.0';
 
 export const RELEASES: Release[] = [
   {
+    version: '0.30.1',
+    date: '2026-12-09',
+    title: 'Faster to load',
+    highlights: [
+      'Your browser keeps the site\'s scripts, styles and fonts between visits. Before, it asked the server about every one of them again on each page',
+      'A page needs 9 script files before it can be used, down from 22, and finds them in fewer steps',
+      'The first page after the site has sat idle starts sooner: the server reads about a fifth less code before it can answer, and no longer sets up error reporting until there is an error',
+      'A visitor who has not signed in is no longer told the status endpoint is unreachable',
+    ],
+  },
+  {
     version: '0.30.0',
     date: '2026-12-08',
     title: 'A profile worth opening',
