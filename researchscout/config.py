@@ -28,6 +28,14 @@ class Settings(BaseSettings):
     llm_model: str = "qwen2.5:3b-instruct"
     llm_api_key: str = "ollama"
     freshness_days: int = 30
+    # Connections the API keeps open to Postgres. One page of the site asks for several
+    # things at once (a feed render makes seven reads), and anything past this number opens a
+    # fresh connection and closes it again afterwards. SQLAlchemy's own default is 5.
+    db_pool_size: int = 10
+    # The full-text leg ranks only the newest this-many matches (store/lexical.py); ranking
+    # reads each match's whole search vector, which is what made one common word slow. 0
+    # ranks every match, the behavior before the pool existed.
+    lexical_rank_pool: int = 400
     sources_config_path: Path = Path("config/sources.yaml")
     # arXiv asks for about 3 seconds between API requests; 0 disables the pause (tests).
     arxiv_page_delay_sec: float = 3.0
