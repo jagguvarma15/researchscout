@@ -34,6 +34,17 @@ export const MIN_API_VERSION = '0.23.0';
 
 export const RELEASES: Release[] = [
   {
+    version: '0.31.1',
+    date: '2026-12-10',
+    title: 'Quicker searches',
+    highlights: [
+      'A search for one broad word, such as "learning" or "model", no longer makes the database read most of its papers to answer. It ranks the newest few hundred matches, so these searches lean a little further toward recent papers. A longer search returns exactly what it did before.',
+      'Coming back to a search, changing a filter under it, or clicking a results link the site had already fetched ahead of you no longer repeats the slowest step of the search.',
+      'The server keeps more database connections ready, so a page that asks for several things at once does not wait for new ones to open.',
+      'Every search now reports how long each of its parts took, so a slow one can be traced to the part that was slow.',
+    ],
+  },
+  {
     version: '0.31.0',
     date: '2026-12-09',
     title: 'The site times itself',
