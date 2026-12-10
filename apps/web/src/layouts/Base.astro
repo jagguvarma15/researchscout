@@ -85,7 +85,12 @@ const webSha = process.env.VERCEL_GIT_COMMIT_SHA ?? null;
 ---
 
 <!doctype html>
-<html lang="en" data-owner={owner || undefined} data-account-prefs={accountPrefs}>
+<html
+  lang="en"
+  data-owner={owner || undefined}
+  data-account-prefs={accountPrefs}
+  data-web={webVersion}
+>
   <head>
     <meta charset="utf-8" />
     {/* viewport-fit=cover hands over the safe-area insets on notched phones; the overlays
@@ -132,6 +137,17 @@ const webSha = process.env.VERCEL_GIT_COMMIT_SHA ?? null;
       initLayoutController();
       initPrefsSync();
       initErrorReporting();
+
+      // How long pages take to load, for a signed-in reader (lib/vitals.ts). Fetched once
+      // the browser is idle: measuring a page must not be part of what it waits for.
+      if (document.documentElement.dataset.owner) {
+        const measure = () => void import('../lib/vitals').then((vitals) => vitals.startPageTimings());
+        if (typeof window.requestIdleCallback === 'function') {
+          window.requestIdleCallback(measure, { timeout: 4000 });
+        } else {
+          setTimeout(measure, 1500);
+        }
+      }
 
       // The paper sheet - what a press on a row opens where no preview pane is beside the
       // list - is fetched only on a page that has such a list and no pane showing, and from
