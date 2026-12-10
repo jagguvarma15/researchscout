@@ -5,6 +5,15 @@ Every release of ResearchScout, newest first.
 Generated from `apps/web/src/data/releases.ts` by `node scripts/changelog.mjs` in
 `apps/web`. Edit that file, not this one; the web tests fail when they differ.
 
+## 0.31.0 - 9 December 2026
+
+**The site times itself**
+
+- The About page now shows how long pages really take to load, measured in readers' own browsers: per kind of page, for a full load and for a move inside the site, with the typical time and the slow tail.
+- Only the kind of page and the milliseconds are recorded, and only when you are signed in - never which paper you opened or what you searched for. The privacy page says exactly what is kept and for how long.
+- When a page is slow, the numbers now say where the time went: the server starting up, the trip between the site and its data, or the data itself.
+- The site can keep its own server awake between visits, so the first page after a quiet hour does not start from cold. This is off until the operator switches it on.
+
 ## 0.30.1 - 9 December 2026
 
 **Faster to load**
