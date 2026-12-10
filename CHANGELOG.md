@@ -5,6 +5,15 @@ Every release of ResearchScout, newest first.
 Generated from `apps/web/src/data/releases.ts` by `node scripts/changelog.mjs` in
 `apps/web`. Edit that file, not this one; the web tests fail when they differ.
 
+## 0.30.1 - 9 December 2026
+
+**Faster to load**
+
+- Your browser keeps the site's scripts, styles and fonts between visits. Before, it asked the server about every one of them again on each page
+- A page needs 9 script files before it can be used, down from 22, and finds them in fewer steps
+- The first page after the site has sat idle starts sooner: the server reads about a fifth less code before it can answer, and no longer sets up error reporting until there is an error
+- A visitor who has not signed in is no longer told the status endpoint is unreachable
+
 ## 0.30.0 - 8 December 2026
 
 **A profile worth opening**
