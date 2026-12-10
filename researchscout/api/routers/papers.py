@@ -6,7 +6,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -19,6 +19,7 @@ from researchscout.api.schemas import (
     PaperVersions,
     RelatedPapers,
 )
+from researchscout.api.timing import search_timing
 from researchscout.embed.base import Embedder
 from researchscout.retrieve.search import retrieve
 from researchscout.schema import Paper
@@ -60,6 +61,7 @@ def _validated(values: list[str] | None, *, axis: Literal["subject", "topic"]) -
 
 @router.get("/papers")
 def papers_index(
+    response: Response,
     session: Annotated[Session, Depends(get_session)],
     embedder: Annotated[Embedder, Depends(get_embedder)],
     user: Annotated[User | None, Depends(optional_user)] = None,
@@ -91,7 +93,9 @@ def papers_index(
     ``arrived_at`` is the moment it compares.
 
     Under ``q`` the facets still apply to both retrieval legs, but ``sort``/``offset`` are
-    inert and ``total`` is null — search returns at most ``limit`` ranked results.
+    inert and ``total`` is null — search returns at most ``limit`` ranked results. A search
+    response also says where its time went: ``Server-Timing`` names each part (embed, vector,
+    lexical, chunks, hydrate, signals) beside the request's total.
 
     A signed-in caller's dismissed papers are left out of the feed. Out of the feed only: a
     dismissal says "not in my list of what is new", not "hide this from me", so searching for
@@ -122,7 +126,11 @@ def papers_index(
     )
     if q:
         # The feed's search box stays on the fast first-stage path; ask/chat rerank instead.
-        results = retrieve(session, embedder, q, k=limit, facets=facets, use_rerank=False)
+        timings: dict[str, float] = {}
+        results = retrieve(
+            session, embedder, q, k=limit, facets=facets, use_rerank=False, timings=timings
+        )
+        response.headers["Server-Timing"] = search_timing(timings)
         items = [PaperSummary.from_paper(item.paper, score=item.score) for item in results]
         return PaperList(items=items, total=None, limit=limit, offset=offset)
 
