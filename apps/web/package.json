@@ -1,7 +1,7 @@
 {
   "name": "researchscout-web",
   "type": "module",
-  "version": "0.31.0",
+  "version": "0.31.1",
   "packageManager": "pnpm@10.33.0",
   "engines": {
     "node": ">=22.12.0"
