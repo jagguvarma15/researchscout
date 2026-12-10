@@ -91,6 +91,15 @@ On the Railway `api` service:
   inside an ingest window again, which for most papers is never. Version numbers for the
   papers already stored come from a one-time `railway ssh` then `scout versions backfill`,
   which reads the retained raw payloads and makes no requests.
+- `RS_SITE_URL=https://<the site>` with `RS_SCHEDULER_WARM_INTERVAL_SEC=300` - the
+  scheduler asks the site for its public page every five minutes, so the web server is not
+  starting from cold when a reader arrives after a quiet hour. It logs each answer and its
+  time and writes nothing to the run ledger. Either value missing means no requests.
+- `RS_PAGE_METRICS=false` - stop storing the page load times that signed-in readers'
+  browsers report (on by default; the endpoint then answers 404 and the site stops sending
+  for the rest of the visit). With it on, `GET /v1/system/status` carries a `pages` block
+  and the about page a table: views and typical times per kind of page over seven days,
+  kept ninety days.
 - Signal source credentials: `GITHUB_TOKEN` (then flip `code_adoption.enabled` in
   `config/sources.yaml` - the connector burns anonymous rate limits without it),
   `OPENALEX_API_KEY` (the citation fallback self-skips keyless), `BLUESKY_IDENTIFIER`
@@ -104,6 +113,12 @@ On Vercel:
 - `CATALOG_CACHE_TTL_MS` - how long the web server holds public catalogue reads in
   process (default `30000`). Nothing to set unless a freshly published digest or topic
   build must appear sooner than that; `0` turns the cache off.
+- Two project settings, not variables, decide how often a reader meets a cold server.
+  Under Settings, Functions: turn on Fluid compute, which keeps a started server serving
+  many requests instead of starting one per burst, and set the function region to the
+  one nearest the API's Railway region (`iad1`, Washington, for a service in the eastern
+  United States) - every page render is a round trip between the two. Both take effect
+  on the next deployment.
 
 ## Moving data in or out
 
@@ -146,6 +161,12 @@ Run it before risky migrations.
   restarts the container when `/healthz` stops answering; `restartPolicyType` in
   `railway.json` covers crashes - including a scheduler thread death, which now exits the
   process on purpose after writing a `scheduler` failure row to the ledger.
+- A page that feels slow: the about page's timing table says which kind of page and which
+  part. "First byte" high on full loads only is the web server starting cold (see the
+  Vercel settings and `RS_SCHEDULER_WARM_INTERVAL_SEC` above). "Server" high with a small
+  "API" under it is the network between the hosts or the render; with a large one, it is
+  the API's own work, and every API response says how long that took in its
+  `Server-Timing: app;dur=` header.
 - With the DSNs configured, Sentry holds the tracebacks: backend task and request errors
   in the Python project, page-render and browser errors in the JavaScript one. LangSmith
   holds every LLM call's prompt, tokens, and latency. Both are documented in
