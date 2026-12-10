@@ -604,6 +604,37 @@ class FeedMetricRow(Base):
     total_ms: Mapped[int] = mapped_column(Integer)
 
 
+class PageMetricRow(Base):
+    """One page view as the reader's browser timed it (see store/page_metrics.py)."""
+
+    __tablename__ = "page_metrics"
+    __table_args__ = (Index("ix_page_metrics_recorded_at", "recorded_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    # The web's ownerTag derivation (12 chars of sha256, never the sub).
+    user_hash: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # The route's template (/papers/:id), never a path with an id or a query in it.
+    route: Mapped[str] = mapped_column(String(48))
+    # hard = a full page load, soft = a move inside the site, restore = back or forward.
+    nav: Mapped[str] = mapped_column(String(8))
+    device: Mapped[str] = mapped_column(String(8))
+    # The web build that measured, so two releases can be told apart.
+    web: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    ttfb_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fcp_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    lcp_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # A full load: until the document was parsed. A move inside the site: press to page shown.
+    ready_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # From the page's Server-Timing: the render's total, the API's own share of its slowest
+    # read, and how many sequential rounds of reads it took.
+    server_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    api_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    api_rounds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
 class LlmUsageRow(Base):
     """One model call: purpose, tokens, latency, and how it ended (the daily-budget ledger)."""
 
