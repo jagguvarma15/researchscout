@@ -294,6 +294,10 @@ async function probeFinger(browser) {
   for (const index of [0, 1, 2]) {
     const row = page.locator('ul[data-views] li.row').nth(index);
     const id = await row.getAttribute('data-paper-id');
+    // Into the middle of the screen first. How tall a row is depends on the day's papers,
+    // and a third row that ends under the bottom bar puts the finger on the bar instead.
+    await row.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    await page.waitForTimeout(150);
     const box = await row.locator('.authors').boundingBox();
     await finger(box.x + Math.min(box.width / 2, 100), box.y + box.height / 2);
     const up = await settled(() => sheet(page), (value) => value.up && value.paper === id, 3000);
@@ -311,6 +315,8 @@ async function probeFinger(browser) {
     seen.every((entry) => entry.up && entry.paper === entry.id && entry.path === '/'),
     JSON.stringify(seen),
   );
+  await rowTitle(page, 1).evaluate((element) => element.scrollIntoView({ block: 'center' }));
+  await page.waitForTimeout(150);
   const title = await rowTitle(page, 1).boundingBox();
   const named = await rowId(page, 1);
   await finger(title.x + Math.min(title.width / 2, 100), title.y + title.height / 2);
