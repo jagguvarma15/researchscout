@@ -29,6 +29,8 @@ from researchscout.api.schemas import (
     HealthCheckInfo,
     LlmPurposeCalls,
     LlmStats,
+    PageRouteStats,
+    PageStats,
     ScheduleGroup,
     SchedulerRun,
     SystemStatus,
@@ -41,6 +43,7 @@ from researchscout.store.catalog import catalog_freshness
 from researchscout.store.feed_metrics import feed_summary
 from researchscout.store.llm_usage import usage_summary
 from researchscout.store.models import PaperRow, SchedulerRunRow
+from researchscout.store.page_metrics import page_summary
 from researchscout.store.runs import last_started, recent_runs
 
 router = APIRouter(tags=["system"])
@@ -188,6 +191,16 @@ def system_status(session: Annotated[Session, Depends(get_session)]) -> SystemSt
         if feed_stats.requests > 0
         else None
     )
+    page_stats = page_summary(session)
+    pages = (
+        PageStats(
+            days=page_stats.days,
+            views=page_stats.views,
+            routes=[PageRouteStats(**vars(route)) for route in page_stats.routes],
+        )
+        if page_stats.views > 0
+        else None
+    )
     freshness = catalog_freshness(session)
     stamps = [at for at in (freshness.models_at, freshness.benchmarks_at) if at is not None]
     catalog = (
@@ -217,5 +230,6 @@ def system_status(session: Annotated[Session, Depends(get_session)]) -> SystemSt
         ask=ask,
         llm=llm,
         feed=feed,
+        pages=pages,
         catalog=catalog,
     )
