@@ -1,7 +1,7 @@
 """Unit tests for the refresh scheduler's mechanics (no DB, no network)."""
 
 from contextlib import nullcontext
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
@@ -274,6 +274,239 @@ def test_a_quota_failure_concedes_the_slot() -> None:
     # Straight onto the next real slot, with the retry budget untouched for it.
     assert task.next_wall == datetime(2026, 8, 4, 17, 0, tzinfo=NY)
     assert task.retries_left == task.max_retries
+
+
+def _down() -> None:
+    raise RuntimeError("arxiv: fetched=0 new=0, stopped early: 403 Forbidden from export.arxiv.org")
+
+
+_CATCH_UP = (time(8, 0), time(18, 0))
+
+
+def test_a_conceded_slot_takes_the_next_catch_up_time() -> None:
+    """One slot a day and an upstream down for the night: the next try is not a day away."""
+    task = Task("ingest", 60.0, _down, at=(time(0, 30),), zone=NY, catch_up_at=_CATCH_UP)
+    now = {"wall": datetime(2026, 12, 1, 23, 0, tzinfo=NY)}
+    sched = Scheduler([task], clock=lambda: 0.0, wall=lambda: now["wall"])
+
+    # The slot and both of its retries fail before anything is conceded.
+    for minute in (30, 60, 90):
+        assert not task.catching_up
+        now["wall"] = datetime(2026, 12, 2, 0, 0, tzinfo=NY) + timedelta(minutes=minute)
+        assert sched.run_due(0.0) == ["ingest"]
+    assert task.next_wall == datetime(2026, 12, 2, 8, 0, tzinfo=NY)
+    assert task.catching_up
+    assert task.retries_left == task.max_retries  # a catch-up is a full attempt
+
+
+def test_a_catch_up_that_fails_moves_to_the_next_one_then_back_to_the_slot() -> None:
+    task = Task(
+        "ingest", 60.0, _down, at=(time(0, 30),), zone=NY, catch_up_at=_CATCH_UP, max_retries=0
+    )
+    now = {"wall": datetime(2026, 12, 1, 23, 0, tzinfo=NY)}
+    sched = Scheduler([task], clock=lambda: 0.0, wall=lambda: now["wall"])
+
+    now["wall"] = datetime(2026, 12, 2, 0, 30, tzinfo=NY)
+    sched.run_due(0.0)
+    assert task.next_wall == datetime(2026, 12, 2, 8, 0, tzinfo=NY)
+    now["wall"] = task.next_wall
+    sched.run_due(0.0)
+    assert task.next_wall == datetime(2026, 12, 2, 18, 0, tzinfo=NY)
+    now["wall"] = task.next_wall
+    sched.run_due(0.0)
+    # No catch-up time is left before the task's own slot, so the slot it is.
+    assert task.next_wall == datetime(2026, 12, 3, 0, 30, tzinfo=NY)
+    assert not task.catching_up
+
+
+def test_a_catch_up_never_passes_the_tasks_own_next_slot() -> None:
+    task = Task(
+        "x", 60.0, _down, at=(time(14, 0), time(17, 0)), zone=NY, catch_up_at=(time(18, 0),),
+        max_retries=0,
+    )  # fmt: skip
+    now = {"wall": datetime(2026, 8, 4, 13, 59, tzinfo=NY)}
+    sched = Scheduler([task], clock=lambda: 0.0, wall=lambda: now["wall"])
+
+    now["wall"] = datetime(2026, 8, 4, 14, 0, tzinfo=NY)
+    sched.run_due(0.0)
+    assert task.next_wall == datetime(2026, 8, 4, 17, 0, tzinfo=NY)
+    assert not task.catching_up
+
+
+def test_a_catch_up_that_lands_brings_the_rest_of_the_pipeline_forward() -> None:
+    """What the catch-up fetched should not sit unprocessed until the next night."""
+    outcomes = {"fail": True}
+    ran: list[str] = []
+
+    def ingest() -> None:
+        if outcomes["fail"]:
+            _down()
+        ran.append("ingest")
+        now["wall"] += timedelta(minutes=4)  # a walk takes a while
+
+    pipeline = (time(0, 30),)
+    tasks = [
+        Task(
+            "ingest",
+            60.0,
+            ingest,
+            at=pipeline,
+            zone=NY,
+            catch_up_at=_CATCH_UP,
+            max_retries=0,
+            followers=("index", "fulltext", "absent"),
+        ),  # fmt: skip
+        Task("index", 60.0, lambda: ran.append("index"), at=pipeline, zone=NY),
+        Task("fulltext", 60.0, lambda: ran.append("fulltext"), at=pipeline, zone=NY),
+        Task("digest", 60.0, lambda: ran.append("digest"), at=(time(17, 0),), zone=NY),
+    ]
+    now = {"wall": datetime(2026, 12, 1, 23, 0, tzinfo=NY)}
+    sched = Scheduler(tasks, clock=lambda: 0.0, wall=lambda: now["wall"])
+
+    # The night the upstream is down: ingest fails, the others run on nothing.
+    now["wall"] = datetime(2026, 12, 2, 0, 30, tzinfo=NY)
+    assert sched.run_due(0.0) == ["ingest", "index", "fulltext"]
+    ran.clear()
+
+    outcomes["fail"] = False
+    now["wall"] = datetime(2026, 12, 2, 8, 0, tzinfo=NY)
+    assert sched.run_due(0.0) == ["ingest"]
+    # The followers are due from the moment the walk ended and run on the next tick, in
+    # pipeline order; a task outside the pipeline set is left on its own clock.
+    assert sched.run_due(0.0) == ["index", "fulltext"]
+    assert ran == ["ingest", "index", "fulltext"]
+    # Everyone is back on the real slot afterwards.
+    slot = datetime(2026, 12, 3, 0, 30, tzinfo=NY)
+    assert [t.next_wall for t in tasks[:3]] == [slot, slot, slot]
+    assert not tasks[0].catching_up
+
+
+def test_an_ordinary_success_brings_nothing_forward() -> None:
+    ran: list[str] = []
+    pipeline = (time(0, 30),)
+    tasks = [
+        Task(
+            "ingest",
+            60.0,
+            lambda: ran.append("ingest"),
+            at=pipeline,
+            zone=NY,
+            catch_up_at=_CATCH_UP,
+            followers=("index",),
+        ),  # fmt: skip
+        Task("index", 60.0, lambda: ran.append("index"), at=pipeline, zone=NY),
+    ]
+    now = {"wall": datetime(2026, 12, 1, 23, 0, tzinfo=NY)}
+    sched = Scheduler(tasks, clock=lambda: 0.0, wall=lambda: now["wall"])
+
+    now["wall"] = datetime(2026, 12, 2, 0, 30, tzinfo=NY)
+    assert sched.run_due(0.0) == ["ingest", "index"]
+    now["wall"] = datetime(2026, 12, 2, 0, 31, tzinfo=NY)
+    assert sched.run_due(0.0) == []
+    assert ran == ["ingest", "index"]
+
+
+def test_a_spent_quota_earns_no_catch_up() -> None:
+    class _Quota(Exception):
+        status_code = 429
+
+    def run() -> None:
+        raise _Quota("Error code: 429 - Rate limit exceeded: free-models-per-day")
+
+    task = Task("topics", 60.0, run, at=(time(0, 30),), zone=NY, catch_up_at=_CATCH_UP)
+    now = {"wall": datetime(2026, 12, 1, 23, 0, tzinfo=NY)}
+    sched = Scheduler([task], clock=lambda: 0.0, wall=lambda: now["wall"])
+
+    now["wall"] = datetime(2026, 12, 2, 0, 30, tzinfo=NY)
+    sched.run_due(0.0)
+    assert task.next_wall == datetime(2026, 12, 3, 0, 30, tzinfo=NY)
+    assert not task.catching_up
+
+
+def test_a_catch_up_owed_at_start_up_is_read_from_the_ledger(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A deploy between the lost slot and the catch-up time must not cost the catch-up."""
+    owed = Task(
+        "ingest", 60.0, lambda: None, at=(time(0, 30),), zone=NY, catch_up_at=_CATCH_UP,
+        last_failed=lambda: True,
+    )  # fmt: skip
+    settled = Task(
+        "revisions", 60.0, lambda: None, at=(time(1, 30),), zone=NY, catch_up_at=_CATCH_UP,
+        last_failed=lambda: False,
+    )  # fmt: skip
+    started = datetime(2026, 12, 2, 16, 1, tzinfo=NY)
+    with caplog.at_level("INFO", logger="researchscout.scheduler"):
+        sched = Scheduler([owed, settled], clock=lambda: 0.0, wall=lambda: started)
+
+    # Armed for the named time, never run on start-up: a restart loop fetches nothing.
+    assert sched.run_due(0.0) == []
+    assert owed.next_wall == datetime(2026, 12, 2, 18, 0, tzinfo=NY)
+    assert owed.catching_up
+    assert settled.next_wall == datetime(2026, 12, 3, 1, 30, tzinfo=NY)
+    assert not settled.catching_up
+    summary = "\n".join(caplog.messages)
+    assert "ingest at 00:30 America/New_York, next 2026-12-02 18:00 (catch-up)" in summary
+    assert "revisions at 01:30 America/New_York, next 2026-12-03 01:30;" not in summary
+    assert "revisions at 01:30 America/New_York, next 2026-12-03 01:30" in summary
+
+
+def test_the_ingest_catch_up_is_off_unless_configured() -> None:
+    tasks = {t.name: t for t in build_tasks(Settings(scheduler_batch_pipeline=True))}
+    assert tasks["ingest"].catch_up_at == ()
+    assert tasks["ingest"].followers == ()
+    assert tasks["ingest"].last_failed is None
+
+    clocked = Settings(scheduler_batch_pipeline=True, scheduler_pipeline_at="00:30")
+    assert {t.name: t for t in build_tasks(clocked)}["ingest"].catch_up_at == ()
+
+
+def test_configured_catch_up_times_reach_the_ingest_task_only() -> None:
+    settings = Settings(
+        scheduler_batch_pipeline=True,
+        scheduler_pipeline_at="00:30",
+        scheduler_revisions_at="01:30",
+        scheduler_ingest_catch_up_at="18:00, 08:00",
+        retention_days=10,
+    )
+    tasks = {t.name: t for t in build_tasks(settings)}
+    ingest = tasks["ingest"]
+    assert ingest.catch_up_at == (time(8, 0), time(18, 0))
+    assert ingest.followers == ("retention", "categorize", "index", "fulltext", "topics")
+    assert ingest.last_failed is not None
+    assert all(not t.catch_up_at for name, t in tasks.items() if name != "ingest")
+
+    no_retention = settings.model_copy(update={"retention_days": 0})
+    assert "topics" not in {t.name: t for t in build_tasks(no_retention)}["ingest"].followers
+
+    # On intervals there is no slot to lose, so the times are carried but inert.
+    intervals = Settings(scheduler_batch_pipeline=True, scheduler_ingest_catch_up_at="08:00")
+    loose = {t.name: t for t in build_tasks(intervals)}["ingest"]
+    assert loose.followers == () and loose.last_failed is None
+
+
+def test_the_last_run_is_read_from_the_ledger_and_never_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import researchscout.scheduler as scheduler_mod
+
+    rows: dict[str, object] = {
+        "ingest": SimpleNamespace(ok=False),
+        "index": SimpleNamespace(ok=True),
+    }
+    monkeypatch.setattr("researchscout.store.db.session_scope", lambda: nullcontext(None))
+    monkeypatch.setattr(
+        "researchscout.store.runs.last_finished", lambda session, task: rows.get(task)
+    )
+    assert scheduler_mod._last_run_failed("ingest") is True
+    assert scheduler_mod._last_run_failed("index") is False
+    assert scheduler_mod._last_run_failed("never-ran") is False
+
+    def broken() -> object:
+        raise RuntimeError("database is starting up")
+
+    monkeypatch.setattr("researchscout.store.db.session_scope", broken)
+    assert scheduler_mod._last_run_failed("ingest") is False
 
 
 def test_an_absorbed_retry_does_not_reach_the_error_reporter(
