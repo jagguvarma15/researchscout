@@ -5,6 +5,13 @@ Every release of ResearchScout, newest first.
 Generated from `apps/web/src/data/releases.ts` by `node scripts/changelog.mjs` in
 `apps/web`. Edit that file, not this one; the web tests fail when they differ.
 
+## 0.31.2 - 12 December 2026
+
+**A night arXiv is down no longer costs a day**
+
+- When the nightly fetch of new papers fails because arXiv is not answering, the site can now try again later the same day and process what it finds straight away, where before it waited for the next night. This is off until the operator names the times.
+- When arXiv refuses a request, the run history now keeps what arXiv said, so an outage for everyone can be told from a block on this site without guesswork.
+
 ## 0.31.1 - 10 December 2026
 
 **Quicker searches**
