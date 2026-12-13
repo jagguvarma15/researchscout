@@ -34,6 +34,15 @@ export const MIN_API_VERSION = '0.23.0';
 
 export const RELEASES: Release[] = [
   {
+    version: '0.31.2',
+    date: '2026-12-12',
+    title: 'A night arXiv is down no longer costs a day',
+    highlights: [
+      'When the nightly fetch of new papers fails because arXiv is not answering, the site can now try again later the same day and process what it finds straight away, where before it waited for the next night. This is off until the operator names the times.',
+      'When arXiv refuses a request, the run history now keeps what arXiv said, so an outage for everyone can be told from a block on this site without guesswork.',
+    ],
+  },
+  {
     version: '0.31.1',
     date: '2026-12-10',
     title: 'Quicker searches',
