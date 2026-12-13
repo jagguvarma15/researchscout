@@ -137,6 +137,11 @@ class Settings(BaseSettings):
     # new on N pages means the rest of the window is older still; this is what keeps several
     # runs a day inside the request budget the upstream tolerates.
     scheduler_ingest_early_stop_pages: int = 0
+    # Times of day to try the ingest again after it lost a pipeline slot - every retry
+    # failed, as when arXiv is down for the night. With one slot a day the next attempt is
+    # otherwise a day away. A catch-up that lands brings the rest of the pipeline set forward
+    # with it. Empty (the default) = a lost slot waits for the next one; ignored on intervals.
+    scheduler_ingest_catch_up_at: str = ""
     scheduler_index_interval_sec: int = 900
     # Batch keyword/label enrichment (the stream's categorize stage, run over papers whose
     # keywords are still NULL). The batch bounds one run; the backlog drains across runs.
