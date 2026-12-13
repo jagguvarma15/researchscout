@@ -30,6 +30,7 @@ from researchscout.sources.base import (
     HealthStatus,
     RawItem,
     Source,
+    refusal,
     register,
     retry_wait,
     source_config,
@@ -108,7 +109,8 @@ class ArxivSource(Source):
         slot. And the API sporadically returns a valid-but-empty 200 while totalResults says
         entries exist past ``start``; that anomaly is retried too, and accepted as-is only
         after the attempts run out. Everything else raises immediately — a 400 will not get
-        better, and retrying it just spends the pacing budget.
+        better, and retrying it just spends the pacing budget — with a message that keeps
+        what arXiv said, since a refusal for everyone and a block on this host share a status.
         """
         for attempt in range(_RETRY_MAX + 1):
             self._pace()
@@ -130,7 +132,10 @@ class ArxivSource(Source):
                     retry_wait(resp.headers.get("Retry-After"), attempt, cap=_RETRY_WAIT_CAP)
                 )
                 continue
-            resp.raise_for_status()
+            if not resp.is_success:
+                # Worded by ``refusal`` rather than raise_for_status: the note this ends
+                # up in is the only record of what arXiv actually answered.
+                raise refusal(resp, where=f"start={start}")
             feed = feedparser.parse(resp.text)
             if not feed.entries and _total_results(feed) > start and attempt < _RETRY_MAX:
                 self._sleep(retry_wait(None, attempt, cap=_RETRY_WAIT_CAP))
