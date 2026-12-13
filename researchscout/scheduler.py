@@ -22,6 +22,14 @@ by however long the lid was down. Judged against the wall clock instead, a slept
 deadline is simply due on wake: the task runs once, covering the backlog, and reschedules
 onto the next future slot.
 
+A slot the task *lost* is a third case. A run that fails re-arms twice within the hour,
+which covers a blip; an upstream that is down for the night outlasts that, and with one
+pipeline slot a day the next attempt would be a full day later. A task given catch-up times
+takes the first of them after conceding its slot, and brings the tasks that follow it in the
+pipeline forward when that run lands. Whether a catch-up is owed is also read from the
+ledger on start-up, so a deploy between the failure and the catch-up time does not lose it -
+and since it waits for the named time either way, a restart loop still fetches nothing.
+
 The same task set backs both ``scout serve scheduler`` (a long-lived loop) and ``--once`` (a
 single pass), so a host cron can drive it too. A task that raises is logged and skipped, so
 one failure never stops the loop; every run opens a ledger row before it starts and completes
@@ -92,6 +100,17 @@ class Task:
     #: The rate-limited upstream this task walks, if any. Tasks sharing one take turns
     #: after a throttled failure instead of each knocking on the same blocked door.
     upstream: str | None = None
+    #: Times of day to try again once a slot has been conceded, for a task whose own slots
+    #: are a day apart. Empty (the default) means a conceded slot waits for the next one.
+    catch_up_at: tuple[clock_time, ...] = ()
+    #: True while the next deadline is a catch-up time rather than one of the task's slots.
+    catching_up: bool = False
+    #: Tasks to bring forward when a catch-up run succeeds: the work that ran on an empty
+    #: night and would otherwise leave what the catch-up landed untouched until tomorrow.
+    followers: tuple[str, ...] = ()
+    #: Reads whether this task's last finished run failed, so a process that starts
+    #: between a conceded slot and its catch-up time still makes the catch-up.
+    last_failed: Callable[[], bool] | None = None
 
     def due(self, now: float, wall: datetime) -> bool:
         """True once the relevant clock has reached the next-run deadline.
@@ -133,6 +152,8 @@ class Scheduler:
                 # read as "the 14:00 run has not happened", which on a restart loop would mean
                 # a fetch every time the process came up.
                 self._reschedule(task)
+                if task.catch_up_at and task.last_failed is not None and task.last_failed():
+                    self._arm_catch_up(task)
         # One line naming every task and when it next runs. A scheduler that says nothing on
         # start-up looks identical whether it has eight tasks or four, and a deployment that
         # had quietly stopped fetching papers is exactly the case worth being able to read off
@@ -147,12 +168,14 @@ class Scheduler:
         """How this task's next run is decided, for the start-up summary."""
         if not task.at:
             return f"every {int(task.interval_sec)}s, first run now"
-        upcoming = next_run(task.at, self._wall(), task.zone)
-        when = upcoming.strftime("%Y-%m-%d %H:%M") if upcoming else "never"
-        return f"at {describe(task.at, task.zone)}, next {when}"
+        upcoming = task.next_wall or next_run(task.at, self._wall(), task.zone)
+        when = upcoming.astimezone(task.zone).strftime("%Y-%m-%d %H:%M") if upcoming else "never"
+        owed = " (catch-up)" if task.catching_up else ""
+        return f"at {describe(task.at, task.zone)}, next {when}{owed}"
 
     def _reschedule(self, task: Task) -> None:
         task.retries_left = task.max_retries
+        task.catching_up = False
         if task.at:
             # Stored as a datetime, not converted to monotonic seconds: the monotonic clock
             # pauses while the host sleeps, and a converted deadline would slip by exactly
@@ -160,6 +183,33 @@ class Scheduler:
             task.next_wall = next_run(task.at, self._wall(), task.zone)
         else:
             task.next_at = self._clock() + task.interval_sec
+
+    def _arm_catch_up(self, task: Task) -> None:
+        """Move a task that lost its slot onto its next catch-up time, if that comes first.
+
+        Only ever earlier than the slot ``_reschedule`` just chose, the same rule a retry
+        obeys, so a catch-up cannot push work back. It carries a full retry budget: a walk
+        that is throttled deep into a backlog resumes from its cursor like any other.
+        """
+        if not (task.at and task.catch_up_at):
+            return
+        extra = next_run(task.catch_up_at, self._wall(), task.zone)
+        if extra is None or (task.next_wall is not None and extra >= task.next_wall):
+            return
+        task.next_wall = extra
+        task.catching_up = True
+        logger.info(
+            "%s lost its slot; catching up at %s",
+            task.name,
+            extra.astimezone(task.zone).strftime("%Y-%m-%d %H:%M"),
+        )
+
+    def _bring_forward(self, names: tuple[str, ...]) -> None:
+        """Make the named wall-clock tasks due now; each returns to its own slots after."""
+        wall = self._wall()
+        for other in self._tasks:
+            if other.name in names and other.at:
+                other.next_wall = wall
 
     def _cooling_until(self, task: Task, wall: datetime) -> datetime | None:
         """When this task's upstream may be asked again, or None if it is free now."""
@@ -187,6 +237,8 @@ class Scheduler:
             task.next_at = self._clock() + (until - self._wall()).total_seconds()
 
     def _run(self, task: Task) -> None:
+        conceded = False
+        caught_up = False
         try:
             task.run()
         except Exception as exc:  # noqa: BLE001 - a failing task must not stop the loop
@@ -224,11 +276,19 @@ class Scheduler:
             # quota is a documented operating state, not an incident.
             if not is_quota_status(exc):
                 observe.capture_exception(exc)
+                # A spent quota is excluded here too: it is no likelier to be back by the
+                # afternoon than in half an hour.
+                conceded = True
         else:
+            caught_up = task.catching_up
             if task.upstream is not None:
                 # The upstream answered: whoever was waiting on it may go.
                 self._cooldowns.pop(task.upstream, None)
         self._reschedule(task)
+        if conceded:
+            self._arm_catch_up(task)
+        elif caught_up:
+            self._bring_forward(task.followers)
         self._heartbeat()
 
     def run_pass(self) -> list[str]:
@@ -792,6 +852,24 @@ def _warm(settings: Settings) -> None:
     logger.info("warm: %s answered %d in %.0f ms", url, response.status_code, elapsed_ms)
 
 
+def _last_run_failed(name: str) -> bool:
+    """Did ``name``'s most recent finished run fail? False whenever that cannot be read.
+
+    Asked once per task on start-up. An unreadable ledger means no catch-up, which is the
+    behavior before catch-ups existed.
+    """
+    from researchscout.store.db import session_scope
+    from researchscout.store.runs import last_finished
+
+    try:
+        with session_scope() as session:
+            row = last_finished(session, name)
+            return row is not None and not row.ok
+    except Exception:  # noqa: BLE001 - start-up must not depend on the ledger
+        logger.warning("could not read the last %s run", name, exc_info=True)
+        return False
+
+
 def _record_safely(name: str, started: datetime, *, ok: bool, note: str = "") -> None:
     """Write one completed ledger row, never letting the write take the outcome down."""
     from researchscout.store.db import session_scope
@@ -914,15 +992,23 @@ def build_tasks(settings: Settings, *, heartbeat: Heartbeat | None = None) -> li
         # Ordered so a cycle flows the way a paper does: arrive, get keywords and an
         # embedding, get embedded if categorize missed it, get its text — then the signal
         # groups follow their own clocks.
-        tasks += [
-            task(
-                "ingest",
-                settings.scheduler_ingest_interval_sec,
-                partial(_ingest, settings),
-                pipeline_at,
-                upstream="arxiv",
-            ),
-        ]
+        ingest = task(
+            "ingest",
+            settings.scheduler_ingest_interval_sec,
+            partial(_ingest, settings),
+            pipeline_at,
+            upstream="arxiv",
+        )
+        # Only a clocked pipeline can lose a slot: on intervals the next run is minutes
+        # away anyway. The followers are the rest of the pipeline set, named rather than
+        # collected because each is optional and an absent name is simply never matched.
+        ingest.catch_up_at = parse_times(settings.scheduler_ingest_catch_up_at)
+        if ingest.at and ingest.catch_up_at:
+            ingest.followers = ("retention", "categorize", "index", "fulltext") + (
+                ("topics",) if retention else ()
+            )
+            ingest.last_failed = partial(_last_run_failed, "ingest")
+        tasks.append(ingest)
         if retention:
             # Straight after ingest, before anything spends work enriching papers that are
             # about to be deleted.
