@@ -12,6 +12,7 @@ from researchscout.sources.arxiv import ArxivSource, _entry_payload, _normalize_
 from researchscout.sources.base import (
     _load_config,
     describe_sources,
+    refusal,
     registered_sources,
     retry_wait,
 )
@@ -207,21 +208,17 @@ def test_fetch_paces_every_request(
     assert sleeps == [2.5, 1.5]  # zero disables the pause
 
 
-class _RateLimited:
-    status_code = 429
-    is_success = False
+_API_REQUEST = httpx.Request("GET", "https://export.arxiv.org/api/query")
 
-    def __init__(self, retry_after: str | None = None) -> None:
-        self.headers = {"Retry-After": retry_after} if retry_after else {}
 
-    def raise_for_status(self) -> None:
-        raise httpx.HTTPStatusError(
-            "429", request=httpx.Request("GET", "https://x"), response=httpx.Response(429)
-        )
+def _rate_limited(retry_after: str | None = None) -> httpx.Response:
+    """A real response, since the refusal message reads its status, headers and body."""
+    headers = {"Retry-After": retry_after} if retry_after else {}
+    return httpx.Response(429, headers=headers, text="Rate exceeded.", request=_API_REQUEST)
 
 
 def test_fetch_retries_a_rate_limit_then_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
-    responses: list[object] = [_RateLimited("7"), _Resp()]
+    responses: list[object] = [_rate_limited("7"), _Resp()]
     monkeypatch.setattr(httpx, "get", lambda *a, **k: responses.pop(0))
     monkeypatch.setenv("RS_ARXIV_PAGE_DELAY_SEC", "0")
     sleeps: list[float] = []
@@ -236,9 +233,9 @@ def test_fetch_retries_a_rate_limit_then_succeeds(monkeypatch: pytest.MonkeyPatc
 def test_fetch_gives_up_after_bounded_retries(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = {"n": 0}
 
-    def limited(*args: object, **kwargs: object) -> _RateLimited:
+    def limited(*args: object, **kwargs: object) -> httpx.Response:
         calls["n"] += 1
-        return _RateLimited()
+        return _rate_limited()
 
     monkeypatch.setattr(httpx, "get", limited)
     monkeypatch.setenv("RS_ARXIV_PAGE_DELAY_SEC", "0")
@@ -358,6 +355,74 @@ def test_a_persistently_anomalous_page_is_accepted_after_retries(
     assert items == []  # accepted as-is once the attempts run out, not an exception
     assert cursor is None
     assert calls["n"] == 3
+
+
+_DENIED_PAGE = """<!DOCTYPE html>
+<html><head><title>403 Forbidden</title>
+<style>body { font-family: sans-serif; }</style></head>
+<body><h1>Access Denied</h1>
+<p>Accesses from your site have triggered our automatic robot detection system.
+The block may have been triggered by use of `accelerator&#39; or pre-fetching software.
+Please report this to the user support team with the address logged below.</p>
+</body></html>
+"""
+
+
+def test_a_refusal_keeps_what_the_upstream_said() -> None:
+    """The ledger note is the only record of the answer, so the answer has to be in it."""
+    response = httpx.Response(
+        403, headers={"Server": "Varnish"}, text=_DENIED_PAGE, request=_API_REQUEST
+    )
+    error = refusal(response, where="start=0")
+
+    message = str(error)
+    assert message.startswith("403 Forbidden from export.arxiv.org at start=0 (server Varnish): ")
+    # The page's own words, without its markup, its stylesheet or its entities.
+    assert "Access Denied Accesses from your site have triggered our automatic robot" in message
+    assert "<" not in message and "font-family" not in message and "&#39;" not in message
+    # Short enough to sit in a 400-character ledger note beside the run's own counts.
+    assert message.endswith("...") and len(message) < 260
+    # Still the error callers already catch, with the response attached.
+    assert error.response.status_code == 403
+
+
+def test_a_refusal_reports_the_wait_it_was_given_and_reads_as_a_throttle() -> None:
+    from researchscout.llm.errors import is_quota_note
+
+    message = str(refusal(_rate_limited("600"), where="start=2500"))
+    assert message == (
+        "429 Too Many Requests from export.arxiv.org at start=2500 (retry-after 600): "
+        "Rate exceeded."
+    )
+    # The scheduler doubles its retry wait and holds the upstream on this shape.
+    assert is_quota_note(message)
+    denied = httpx.Response(403, text=_DENIED_PAGE, request=_API_REQUEST)
+    assert not is_quota_note(str(refusal(denied)))
+
+
+def test_a_refusal_with_nothing_in_it_is_just_the_status() -> None:
+    bare = httpx.Response(406, request=_API_REQUEST)
+    assert str(refusal(bare)) == "406 Not Acceptable from export.arxiv.org"
+
+
+def test_fetch_raises_the_refusal_without_retrying_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A 403 is not load shedding: one request, and the error says where and what."""
+    calls = {"n": 0}
+
+    def denied(*args: object, **kwargs: object) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(403, text=_DENIED_PAGE, request=_API_REQUEST)
+
+    monkeypatch.setattr(httpx, "get", denied)
+    monkeypatch.setenv("RS_ARXIV_PAGE_DELAY_SEC", "0")
+    sleeps: list[float] = []
+
+    with pytest.raises(httpx.HTTPStatusError) as raised:
+        ArxivSource(page_size=100, sleep=sleeps.append).fetch(
+            datetime(2024, 1, 1, tzinfo=UTC), "300|202401050000"
+        )
+    assert calls["n"] == 1 and sleeps == []
+    assert "403 Forbidden from export.arxiv.org at start=300: Access Denied" in str(raised.value)
 
 
 def test_retry_wait_honors_and_caps_the_header() -> None:
