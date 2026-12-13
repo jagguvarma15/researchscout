@@ -49,7 +49,11 @@ and a slot whose run fails retries after half an hour - an hour when the failure
 upstream rate limiting - twice, before conceding the day. Ingest and revisions both walk
 arXiv, so a throttled failure in either pauses the other for the same hour instead of
 letting the two walks run back to back into one block; the first arXiv run that succeeds
-lifts the pause. Only the failure that concedes the slot reaches the error reporter; the
+lifts the pause. With `RS_SCHEDULER_INGEST_CATCH_UP_AT` set, an ingest that conceded its
+slot runs again at the first of those times instead of the next night, and when that run
+lands the rest of the pipeline set follows it; a restart in between reads the owed
+catch-up back from the run ledger and still waits for the named time. Only the failure
+that concedes the slot reaches the error reporter; the
 attempts a retry absorbs stay in the ledger. The health task reports a failure once and
 then repeats it quietly while only its numbers move (an outage's age, a fetch count).
 
@@ -91,6 +95,13 @@ On the Railway `api` service:
   inside an ingest window again, which for most papers is never. Version numbers for the
   papers already stored come from a one-time `railway ssh` then `scout versions backfill`,
   which reads the retained raw payloads and makes no requests.
+- `RS_SCHEDULER_INGEST_CATCH_UP_AT=08:00,18:00` - on a day the 00:30 ingest lost its slot
+  (the run and both retries failed), try again at these times rather than twenty-four hours
+  later. arXiv's search API was down for sixteen hours on 2 December 2026 and the corpus
+  stood a full day behind for it; the 18:00 time would have fetched the same evening. Each
+  catch-up is one ordinary run with the ordinary two retries, so a whole day of outage is
+  at most nine requests. Unset, a lost slot waits for the next night, which still covers
+  the gap because the ingest window starts from the last walk that finished.
 - `RS_SITE_URL=https://<the site>` with `RS_SCHEDULER_WARM_INTERVAL_SEC=300` - the
   scheduler asks the site for its public page every five minutes, so the web server is not
   starting from cold when a reader arrives after a quiet hour. It logs each answer and its
