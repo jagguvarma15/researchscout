@@ -8,11 +8,14 @@ enabling or disabling a source is config, not code.
 
 from __future__ import annotations
 
+import html
+import re
 from abc import ABC, abstractmethod
 from datetime import datetime
 from functools import lru_cache
 from typing import Any, ClassVar, Literal
 
+import httpx
 import yaml
 from pydantic import BaseModel, Field, ValidationError
 
@@ -41,6 +44,43 @@ def retry_wait(retry_after: str | None, attempt: int, *, cap: float) -> float:
         except ValueError:
             pass
     return min(15.0 * (attempt + 1), cap)
+
+
+# What an upstream said when it refused, cut to fit a ledger note beside the task's own
+# counts. Markup goes first: a denial page is mostly tags, and the sentence that names the
+# reason sits somewhere inside them. The title goes whole, since it repeats the status.
+_REFUSAL_BODY_CHARS = 160
+_MARKUP_RE = re.compile(r"<(script|style|title)\b.*?</\1\s*>|<[^>]*>", re.IGNORECASE | re.DOTALL)
+
+
+def refusal(response: httpx.Response, *, where: str = "") -> httpx.HTTPStatusError:
+    """The error for a refused request, worded so the ledger keeps what the upstream said.
+
+    ``raise_for_status`` names the status and the full URL and drops everything else, so a
+    scheduled run that failed reads the same whether the upstream was down for everyone,
+    had blocked this host, or was shedding load. The status line, who answered, how long
+    it asked for and the start of the body are what tell those apart, and they are gone
+    once the response is. ``where`` places the request within a longer walk.
+
+    Still an ``HTTPStatusError`` carrying the response, so callers that catch one or read
+    the status keep working; only the message changes.
+    """
+    status = f"{response.status_code} {response.reason_phrase}".strip()
+    message = f"{status} from {response.request.url.host}"
+    if where:
+        message += f" at {where}"
+    said = [
+        f"{name} {value}"
+        for name in ("server", "retry-after")
+        if (value := response.headers.get(name))
+    ]
+    if said:
+        message += f" ({', '.join(said)})"
+    body = " ".join(html.unescape(_MARKUP_RE.sub(" ", response.text)).split())
+    if body:
+        cut = body[:_REFUSAL_BODY_CHARS].rstrip()
+        message += f": {cut}{'...' if len(body) > len(cut) else ''}"
+    return httpx.HTTPStatusError(message, request=response.request, response=response)
 
 
 class RawItem(BaseModel):
